@@ -82,6 +82,9 @@ pub struct Timeline {
     pub duration: Duration,
     /// Offset from `start` at `reported_at`.
     pub position: Duration,
+    /// How much further than `position` the player may really be. Not zero for
+    /// players that cut their reports to whole seconds.
+    pub spread: Duration,
     pub reported_at: Instant,
     /// Zero while paused.
     pub rate: f64,
@@ -89,27 +92,58 @@ pub struct Timeline {
 }
 
 impl Timeline {
+    /// The best guess, halfway through what is possible.
     pub fn position_at(&self, now: Instant) -> Duration {
+        (self.earliest_at(now) + self.spread / 2).min(self.duration)
+    }
+
+    fn earliest_at(&self, now: Instant) -> Duration {
         let elapsed = now.saturating_duration_since(self.reported_at);
         let played = Duration::try_from_secs_f64(elapsed.as_secs_f64() * self.rate.max(0.))
             .unwrap_or_default();
-        (self.position + played).min(self.duration)
+        self.position + played
     }
 
-    /// Recovers the fraction that players such as Apple Music cut off when
-    /// they report whole seconds. A report of 5 means anything up to 6, so
-    /// `previous` stays right for as long as it agrees with that.
-    fn refine(mut self, previous: &Self) -> Self {
+    /// Reads a report that was cut to whole seconds: 5 means anything up to 6.
+    ///
+    /// Apple Music sends one about every 1.02 seconds, so each falls on a
+    /// different fraction. What `previous` allows and what the report allows
+    /// overlap less every time, which narrows the position down.
+    fn narrow(mut self, previous: Option<&Self>) -> Self {
         const SECOND: Duration = Duration::from_secs(1);
-        let expected = previous.position_at(self.reported_at);
-        let is_cut = self.position.subsec_millis() == 0;
-        if is_cut
-            && previous.duration == self.duration
-            && expected.abs_diff(self.position) < SECOND * 2
-        {
-            self.position = expected.clamp(self.position, self.position + SECOND);
+        /// Reports arrive with a delay that varies this much.
+        const JITTER: Duration = Duration::from_millis(60);
+
+        // Zero is also what a player says while a song still loads.
+        if self.position.is_zero() {
+            return self;
         }
+        let (mut from, mut to) = (self.position, self.position + SECOND);
+        if let Some(previous) = previous
+            && previous.duration == self.duration
+            && !previous.position.is_zero()
+        {
+            let earliest = previous.earliest_at(self.reported_at);
+            let latest = earliest + previous.spread;
+            // Anything else is a seek or a stall, after which only the report
+            // counts.
+            if earliest <= to + JITTER && latest + JITTER >= from {
+                (from, to) = (earliest.clamp(from, to), latest.clamp(from, to));
+            }
+        }
+        self.position = from;
+        self.spread = to.saturating_sub(from);
         self
+    }
+
+    /// The same position with a new rate, for when only the rate changed.
+    fn continued(&self, now: Instant, rate: f64) -> Self {
+        Self {
+            position: self.earliest_at(now).min(self.duration),
+            reported_at: now,
+            rate,
+            ..*self
+        }
     }
 }
 
@@ -133,6 +167,7 @@ mod tests {
             start: Duration::ZERO,
             duration: Duration::from_secs(100),
             position: Duration::from_secs(90),
+            spread: Duration::ZERO,
             reported_at: Instant::now(),
             rate,
             can_seek: true,
@@ -148,22 +183,76 @@ mod tests {
         assert_eq!(at(60), Duration::from_secs(100));
     }
 
-    #[test]
-    fn whole_second_reports_keep_the_known_fraction() {
+    /// Reports from the Apple Music app in milliseconds since the first, for a
+    /// song whose real position, known from the jump at the end, was 222.734
+    /// to 222.766 at that moment.
+    const REPORTS: [(u64, u64); 13] = [
+        (0, 222),
+        (1021, 223),
+        (2044, 224),
+        (3066, 225),
+        (4084, 226),
+        (5116, 227),
+        (6145, 228),
+        (7161, 229),
+        (8182, 230),
+        (9202, 231),
+        (10_234, 232),
+        (11_266, 234),
+        (12_285, 235),
+    ];
+
+    fn follow(reports: &[(u64, u64)]) -> Timeline {
         let start = timeline(1.);
-        let report = |after: f64, position: f64| Timeline {
-            position: Duration::from_secs_f64(position),
-            reported_at: start.reported_at + Duration::from_secs_f64(after),
-            ..start
-        };
-        let refined = |after, position| report(after, position).refine(&start).position;
-        // 92.4 was cut to 92.
-        assert_eq!(refined(2.4, 92.), Duration::from_secs_f64(92.4));
-        // The clock was behind.
-        assert_eq!(refined(2.4, 93.), Duration::from_secs(93));
-        // A seek, and a player that reports fractions.
-        assert_eq!(refined(2.4, 10.), Duration::from_secs(10));
-        assert_eq!(refined(2.4, 92.1), Duration::from_secs_f64(92.1));
+        reports
+            .iter()
+            .fold(None, |previous: Option<Timeline>, &(at, seconds)| {
+                let report = Timeline {
+                    duration: Duration::from_secs(253),
+                    position: Duration::from_secs(seconds),
+                    reported_at: start.reported_at + Duration::from_millis(at),
+                    ..start
+                };
+                Some(report.narrow(previous.as_ref()))
+            })
+            .unwrap()
+    }
+
+    fn error(timeline: &Timeline, at: u64) -> Duration {
+        timeline
+            .position_at(timeline.reported_at)
+            .abs_diff(Duration::from_millis(222_750 + at))
+    }
+
+    #[test]
+    fn whole_second_reports_narrow_the_position_down() {
+        for count in 1..REPORTS.len() {
+            let now = follow(&REPORTS[..count]);
+            assert!(error(&now, REPORTS[count - 1].0) <= Duration::from_millis(500));
+        }
+        let end = follow(&REPORTS);
+        assert!(error(&end, 12_285) <= Duration::from_millis(30), "{end:?}");
+        assert!(end.spread <= Duration::from_millis(60), "{end:?}");
+    }
+
+    #[test]
+    fn a_seek_starts_over() {
+        let mut reports = REPORTS.to_vec();
+        reports.push((13_000, 40));
+        let after = follow(&reports);
+        assert_eq!(after.position, Duration::from_secs(40));
+        assert_eq!(after.spread, Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_pause_is_not_counted_as_played() {
+        let paused = timeline(0.);
+        let later = paused.reported_at + Duration::from_secs(30);
+        let resumed = paused.continued(later, 1.);
+        assert_eq!(
+            resumed.position_at(later + Duration::from_secs(1)),
+            Duration::from_secs(91)
+        );
     }
 
     #[test]

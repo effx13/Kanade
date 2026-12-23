@@ -224,14 +224,28 @@ impl Widget {
                 .visible()
                 .any(|item| item == Item::Time);
         let next_second = shows_time.then(|| Duration::from_secs(position.as_secs() + 1));
-        let next_line = self
+        let until_second = next_second.map(|next| next.saturating_sub(position));
+        let sung = self.lyrics_position(position);
+        let until_line = self
             .lyrics
             .found()
-            .and_then(|lyrics| lyrics.next_change(position));
-        let next = next_second.into_iter().chain(next_line).min()?;
-        let wait = next.saturating_sub(position).as_secs_f64() / timeline.rate;
+            .and_then(|lyrics| lyrics.next_change(sung))
+            .map(|next| next.saturating_sub(sung));
+        let next = until_second.into_iter().chain(until_line).min()?;
+        let wait = next.as_secs_f64() / timeline.rate;
         // Waking a touch late keeps rounding from causing a second wake-up.
         Duration::try_from_secs_f64(wait + 0.005).ok()
+    }
+
+    /// Where the lyrics should be, with the user's correction.
+    fn lyrics_position(&self, position: Duration) -> Duration {
+        let shift = self.settings.lyrics_shift;
+        let amount = Duration::from_millis(shift.unsigned_abs().into());
+        if shift < 0 {
+            position.saturating_sub(amount)
+        } else {
+            position + amount
+        }
     }
 
     fn send(&self, command: Command) {
@@ -251,6 +265,7 @@ impl Widget {
             let position = timeline.duration.mul_f32(fraction);
             // Show the target right away. The app's own report follows.
             timeline.position = position;
+            timeline.spread = Duration::ZERO;
             timeline.reported_at = Instant::now();
             let target = timeline.start + position;
             self.send(Command::Seek(target));
@@ -331,7 +346,7 @@ impl Widget {
         let (Some(lyrics), Some(timeline)) = (self.lyrics.found(), now.timeline) else {
             return (title, artist);
         };
-        let position = timeline.position_at(Instant::now());
+        let position = self.lyrics_position(timeline.position_at(Instant::now()));
         let Some(index) = lyrics.index_at(position) else {
             return (title, artist);
         };

@@ -29,8 +29,8 @@ use crate::{
     media::{Service, Source},
     platform::{process, system, taskbar},
     settings::{
-        Accent, Background, Item, LyricsMode, OFFSET_RANGE, RADIUS_RANGE, Settings, Side,
-        TEXT_SIZE_RANGE, ThemeChoice, WIDTH_RANGE,
+        Accent, Background, Item, LYRICS_SHIFT_RANGE, LyricsMode, OFFSET_RANGE, RADIUS_RANGE,
+        Settings, Side, TEXT_SIZE_RANGE, ThemeChoice, WIDTH_RANGE,
     },
     theme,
 };
@@ -442,7 +442,7 @@ fn lyrics_page(strings: &'static Strings) -> SettingPage {
         .icon(icon(Icon::Lyrics))
         .resettable(false)
         .group(
-            SettingGroup::new().item(
+            SettingGroup::new().items([
                 choice(
                     strings.lyrics_mode,
                     [
@@ -453,7 +453,13 @@ fn lyrics_page(strings: &'static Strings) -> SettingPage {
                     |settings| &mut settings.lyrics,
                 )
                 .description(strings.lyrics_mode_hint),
-            ),
+                number(
+                    strings.lyrics_shift,
+                    (*LYRICS_SHIFT_RANGE.start(), *LYRICS_SHIFT_RANGE.end(), 100),
+                    |settings| &mut settings.lyrics_shift,
+                )
+                .description(strings.lyrics_shift_hint),
+            ]),
         )
 }
 

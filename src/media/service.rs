@@ -113,7 +113,8 @@ fn run(
         preferred: None,
         watched: Vec::new(),
         media: None,
-        timeline: None,
+        clock: None,
+        exact_sources: Vec::new(),
     };
     state.watch_sessions();
     loop {
@@ -139,8 +140,16 @@ struct State {
     watched: Vec<Watched>,
     /// The last track read, so timeline updates don't decode its art again.
     media: Option<Media>,
-    /// The last timeline read and the track it belongs to.
-    timeline: Option<(Track, Timeline)>,
+    clock: Option<Clock>,
+    /// Sources that have reported a fraction of a second, so don't cut it.
+    exact_sources: Vec<String>,
+}
+
+/// The last timeline, with what it was worked out from.
+struct Clock {
+    track: Track,
+    report: Report,
+    timeline: Timeline,
 }
 
 struct Media {
@@ -247,17 +256,13 @@ impl State {
             .unwrap_or(1.);
         let can_seek = controls.IsPlaybackPositionEnabled()?;
         let track = media.map(|media| media.track.clone()).unwrap_or_default();
-        let mut timeline = read_timeline(session, if playing { rate } else { 0. }, can_seek)?;
-        if let (Some(new), Some((known, previous))) = (timeline, &self.timeline)
-            && *known == track
-        {
-            timeline = Some(new.refine(previous));
-        }
-        self.timeline = timeline.map(|timeline| (track.clone(), timeline));
+        let artwork = media.and_then(|media| media.artwork.clone());
+        let rate = if playing { rate } else { 0. };
+        let timeline = self.read_timeline(session, &source, &track, rate, can_seek)?;
         Ok(NowPlaying {
             source,
             track,
-            artwork: media.and_then(|media| media.artwork.clone()),
+            artwork,
             playing,
             timeline,
             shuffle: Toggle {
@@ -285,6 +290,40 @@ impl State {
                 || controls.IsPlayEnabled()?
                 || controls.IsPauseEnabled()?,
         })
+    }
+
+    fn read_timeline(
+        &mut self,
+        session: &Session,
+        source: &str,
+        track: &Track,
+        rate: f64,
+        can_seek: bool,
+    ) -> Result<Option<Timeline>> {
+        let Some((report, mut timeline)) = read_report(session, rate, can_seek)? else {
+            self.clock = None;
+            return Ok(None);
+        };
+        let mut is_exact = self.exact_sources.iter().any(|id| id == source);
+        if !is_exact && timeline.position.subsec_millis() != 0 {
+            is_exact = true;
+            self.exact_sources.push(source.to_owned());
+        }
+        let previous = self.clock.as_ref().filter(|clock| clock.track == *track);
+        if let Some(clock) = previous.filter(|clock| clock.report == report) {
+            timeline = Timeline {
+                can_seek,
+                ..clock.timeline.continued(Instant::now(), rate)
+            };
+        } else if !is_exact {
+            timeline = timeline.narrow(previous.map(|clock| &clock.timeline));
+        }
+        self.clock = Some(Clock {
+            track: track.clone(),
+            report,
+            timeline,
+        });
+        Ok(Some(timeline))
     }
 }
 
@@ -398,15 +437,24 @@ fn split_artist(artist: &str, album: String) -> (String, String) {
     }
 }
 
-fn read_timeline(session: &Session, rate: f64, can_seek: bool) -> Result<Option<Timeline>> {
+/// What a player last said, to tell a new report from an old one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Report {
+    position: i64,
+    updated: i64,
+}
+
+fn read_report(session: &Session, rate: f64, can_seek: bool) -> Result<Option<(Report, Timeline)>> {
     let timeline = session.GetTimelineProperties()?;
     let start = to_duration(timeline.StartTime()?);
     let duration = to_duration(timeline.EndTime()?).saturating_sub(start);
     if duration.is_zero() {
         return Ok(None);
     }
+    let position = timeline.Position()?;
+    let updated = timeline.LastUpdatedTime()?.universal_time;
     // Apps that never set the time leave it at zero, decades in the past.
-    let age = u64::try_from(timeline.LastUpdatedTime()?.universal_time)
+    let age = u64::try_from(updated)
         .ok()
         .and_then(|ticks| from_ticks(ticks).checked_sub(Duration::from_secs(EPOCH_GAP)))
         .and_then(|since_epoch| {
@@ -417,14 +465,20 @@ fn read_timeline(session: &Session, rate: f64, can_seek: bool) -> Result<Option<
         .filter(|age| *age < Duration::from_hours(24))
         .unwrap_or_default();
     let now = Instant::now();
-    Ok(Some(Timeline {
+    let report = Report {
+        position: position.duration,
+        updated,
+    };
+    let timeline = Timeline {
         start,
         duration,
-        position: to_duration(timeline.Position()?).saturating_sub(start),
+        position: to_duration(position).saturating_sub(start),
+        spread: Duration::ZERO,
         reported_at: now.checked_sub(age).unwrap_or(now),
         rate,
         can_seek,
-    }))
+    };
+    Ok(Some((report, timeline)))
 }
 
 fn execute(session: &Session, command: Command) -> windows::core::Result<()> {

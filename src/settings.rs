@@ -16,6 +16,7 @@ use crate::{i18n::Language, platform::system::replace_file};
 pub const WIDTH_RANGE: std::ops::RangeInclusive<u16> = 160..=640;
 pub const OFFSET_RANGE: std::ops::RangeInclusive<u16> = 0..=1200;
 pub const TEXT_SIZE_RANGE: std::ops::RangeInclusive<u8> = 10..=16;
+pub const LYRICS_SHIFT_RANGE: std::ops::RangeInclusive<i16> = -3000..=3000;
 pub const RADIUS_RANGE: std::ops::RangeInclusive<u8> = 0..=20;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -40,6 +41,8 @@ pub struct Settings {
     pub layout: Layout,
     pub progress_bar: bool,
     pub lyrics: LyricsMode,
+    /// Milliseconds by which lyrics run ahead, or behind when negative.
+    pub lyrics_shift: i16,
     pub show_when_idle: bool,
     /// App user model ids whose playback is ignored.
     pub hidden_sources: Vec<String>,
@@ -62,6 +65,7 @@ impl Default for Settings {
             layout: Layout::default(),
             progress_bar: true,
             lyrics: LyricsMode::Off,
+            lyrics_shift: 0,
             show_when_idle: true,
             hidden_sources: Vec::new(),
         }
@@ -280,6 +284,9 @@ impl Settings {
         self.text_size = self
             .text_size
             .clamp(*TEXT_SIZE_RANGE.start(), *TEXT_SIZE_RANGE.end());
+        self.lyrics_shift = self
+            .lyrics_shift
+            .clamp(*LYRICS_SHIFT_RANGE.start(), *LYRICS_SHIFT_RANGE.end());
         self.artwork_radius = self.artwork_radius.min(*RADIUS_RANGE.end());
         self
     }

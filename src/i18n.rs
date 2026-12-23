@@ -120,6 +120,8 @@ pub struct Strings {
     pub lyrics_off: &'static str,
     pub lyrics_below_title: &'static str,
     pub lyrics_two_lines: &'static str,
+    pub lyrics_shift: &'static str,
+    pub lyrics_shift_hint: &'static str,
 
     pub sources_hint: &'static str,
     pub sources_empty: &'static str,
@@ -205,6 +207,8 @@ static ENGLISH: Strings = Strings {
     lyrics_off: "Off",
     lyrics_below_title: "Below the title",
     lyrics_two_lines: "Two lines, no title",
+    lyrics_shift: "Timing, in milliseconds",
+    lyrics_shift_hint: "Raise it when lyrics come late. Lower it when they come early, such as with Bluetooth headphones.",
 
     sources_hint: "Turn off apps the widget should ignore.",
     sources_empty: "Play something and its app will appear here.",
@@ -290,6 +294,8 @@ static KOREAN: Strings = Strings {
     lyrics_off: "끔",
     lyrics_below_title: "제목 아래",
     lyrics_two_lines: "가사만 두 줄로",
+    lyrics_shift: "싱크 조절(밀리초)",
+    lyrics_shift_hint: "가사가 늦으면 올리고, 블루투스 이어폰처럼 소리가 늦어 가사가 빠르면 내리세요.",
 
     sources_hint: "위젯에 표시하지 않을 앱을 끄세요.",
     sources_empty: "음악이나 영상을 재생하면 앱이 여기에 표시됩니다.",
@@ -375,6 +381,8 @@ static JAPANESE: Strings = Strings {
     lyrics_off: "オフ",
     lyrics_below_title: "タイトルの下",
     lyrics_two_lines: "歌詞のみ 2 行",
+    lyrics_shift: "タイミング調整(ミリ秒)",
+    lyrics_shift_hint: "歌詞が遅いときは上げ、Bluetooth イヤホンなどで歌詞が早いときは下げてください。",
 
     sources_hint: "ウィジェットに表示しないアプリをオフにします。",
     sources_empty: "何か再生すると、ここにアプリが表示されます。",
