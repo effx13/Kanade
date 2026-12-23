@@ -39,8 +39,8 @@ icons! {
     Lyrics => regular::MICROPHONE_STAGE,
     Sources => regular::SPEAKER_HIGH,
     About => regular::INFO,
-    MoveLeft => bold::CARET_LEFT,
-    MoveRight => bold::CARET_RIGHT,
+    MoveUp => bold::CARET_UP,
+    MoveDown => bold::CARET_DOWN,
 }
 
 /// Serves [`Icon`]s, then falls back to the icons GPUI Kit's components use.

@@ -20,16 +20,20 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
-use crate::{i18n::Language, settings::Settings};
+use crate::i18n::Language;
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_VALUE: PCWSTR = w!("Kanade");
 
-/// Appends to `kanade.log` beside the settings. The app has no console.
+/// Appends to `%LOCALAPPDATA%\Kanade\kanade.log`. The app has no console.
+///
+/// Not in the settings directory: the widget reloads when a file there
+/// changes, so logging a failed reload would trigger the next one.
 pub fn log(message: &str) {
-    let Ok(directory) = Settings::directory() else {
+    let Some(base) = std::env::var_os("LOCALAPPDATA") else {
         return;
     };
+    let directory = Path::new(&base).join("Kanade");
     // Logging is best effort: a full disk must not take the widget down.
     let _ = std::fs::create_dir_all(&directory);
     if let Ok(mut file) = OpenOptions::new()

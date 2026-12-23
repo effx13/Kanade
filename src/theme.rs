@@ -11,6 +11,9 @@ use crate::settings::{Accent, ThemeChoice};
 const WHITE: u32 = 0x00FD_FDFD;
 const INK: u32 = 0x0024_211B;
 const NIGHT: u32 = 0x001C_1B19;
+/// One step away from the page, for the sidebar.
+const PAPER: u32 = 0x00F6_F4EF;
+const MIDNIGHT: u32 = 0x0016_1513;
 /// WCAG's minimum for controls and other graphics.
 const MIN_CONTRAST: f32 = 3.;
 
@@ -64,9 +67,11 @@ pub fn apply(light: bool, accent: Accent, cx: &mut App) {
         if light {
             theme.background = color(WHITE);
             theme.foreground = color(INK);
+            theme.sidebar = color(PAPER);
         } else {
             theme.background = color(NIGHT);
             theme.foreground = color(WHITE);
+            theme.sidebar = color(MIDNIGHT);
         }
         // Switches and sliders sit right on the background, so they need the
         // visible accent. Buttons carry their own label and keep the true one.

@@ -98,8 +98,8 @@ pub struct Strings {
     pub item_play_pause: &'static str,
     pub item_next: &'static str,
     pub item_repeat: &'static str,
-    pub move_left: &'static str,
-    pub move_right: &'static str,
+    pub move_earlier: &'static str,
+    pub move_later: &'static str,
     pub progress_bar: &'static str,
     pub progress_bar_hint: &'static str,
 
@@ -118,6 +118,9 @@ pub struct Strings {
     pub quit_widget_hint: &'static str,
     pub reset: &'static str,
     pub reset_hint: &'static str,
+    pub reset_question: &'static str,
+    pub reset_consequence: &'static str,
+    pub reset_confirm: &'static str,
     pub save_failed: &'static str,
 }
 
@@ -177,8 +180,8 @@ static ENGLISH: Strings = Strings {
     item_play_pause: "Play and pause",
     item_next: "Next",
     item_repeat: "Repeat",
-    move_left: "Move left",
-    move_right: "Move right",
+    move_earlier: "Move left in the widget",
+    move_later: "Move right in the widget",
     progress_bar: "Progress bar",
     progress_bar_hint: "Click or drag it to seek.",
 
@@ -196,7 +199,10 @@ static ENGLISH: Strings = Strings {
     quit_widget: "Quit Kanade",
     quit_widget_hint: "Removes the widget from the taskbar until you start it again.",
     reset: "Reset settings",
-    reset_hint: "Restores every setting on this window to its default.",
+    reset_hint: "Restores every setting in this window to its default.",
+    reset_question: "Reset all settings?",
+    reset_consequence: "Your layout, colors and other choices are lost.",
+    reset_confirm: "Reset",
     save_failed: "Settings weren’t saved",
 };
 
@@ -256,8 +262,8 @@ static KOREAN: Strings = Strings {
     item_play_pause: "재생/일시정지",
     item_next: "다음 곡",
     item_repeat: "반복",
-    move_left: "왼쪽으로 이동",
-    move_right: "오른쪽으로 이동",
+    move_earlier: "위젯에서 왼쪽으로",
+    move_later: "위젯에서 오른쪽으로",
     progress_bar: "재생 바",
     progress_bar_hint: "클릭하거나 끌어서 재생 위치를 바꿉니다.",
 
@@ -276,6 +282,9 @@ static KOREAN: Strings = Strings {
     quit_widget_hint: "다시 실행할 때까지 작업 표시줄에서 위젯을 없앱니다.",
     reset: "설정 초기화",
     reset_hint: "이 창의 모든 설정을 기본값으로 되돌립니다.",
+    reset_question: "모든 설정을 초기화할까요?",
+    reset_consequence: "배치와 색을 비롯해 바꾼 설정이 모두 사라집니다.",
+    reset_confirm: "초기화",
     save_failed: "설정을 저장하지 못했습니다",
 };
 
@@ -335,8 +344,8 @@ static JAPANESE: Strings = Strings {
     item_play_pause: "再生/一時停止",
     item_next: "次の曲",
     item_repeat: "リピート",
-    move_left: "左へ移動",
-    move_right: "右へ移動",
+    move_earlier: "ウィジェットで左へ",
+    move_later: "ウィジェットで右へ",
     progress_bar: "再生バー",
     progress_bar_hint: "クリックまたはドラッグで再生位置を変更します。",
 
@@ -355,6 +364,9 @@ static JAPANESE: Strings = Strings {
     quit_widget_hint: "もう一度起動するまで、タスクバーからウィジェットを消します。",
     reset: "設定をリセット",
     reset_hint: "このウィンドウのすべての設定を既定値に戻します。",
+    reset_question: "すべての設定をリセットしますか？",
+    reset_consequence: "レイアウトや色など、変更した内容はすべて失われます。",
+    reset_confirm: "リセット",
     save_failed: "設定を保存できませんでした",
 };
 

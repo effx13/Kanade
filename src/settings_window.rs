@@ -10,7 +10,7 @@ use gpui_kit::{
     WindowAppearance, WindowBounds, WindowOptions,
     component::{
         Disableable as _, Icon as KitIcon, Sizable as _, WindowExt as _,
-        button::{Button, ButtonVariants as _},
+        button::{Button, ButtonVariant, ButtonVariants as _},
         color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState},
         h_flex,
         notification::Notification,
@@ -389,16 +389,16 @@ fn layout_page(strings: &'static Strings, model: &Model) -> SettingPage {
                 h_flex()
                     .gap_1()
                     .child(mover(
-                        "left",
-                        Icon::MoveLeft,
-                        strings.move_left,
+                        "earlier",
+                        Icon::MoveUp,
+                        strings.move_earlier,
                         Side::Left,
                         first,
                     ))
                     .child(mover(
-                        "right",
-                        Icon::MoveRight,
-                        strings.move_right,
+                        "later",
+                        Icon::MoveDown,
+                        strings.move_later,
                         Side::Right,
                         last,
                     ))
@@ -492,7 +492,7 @@ fn sources_page(strings: &'static Strings, model: &Model) -> SettingPage {
 }
 
 fn about_page(strings: &'static Strings) -> SettingPage {
-    let action = |title: &'static str, run: fn(&mut App)| {
+    let action = |title: &'static str, run: fn(&mut Window, &mut App)| {
         SettingItem::new(
             title,
             SettingField::render(move |options, _, _| {
@@ -500,7 +500,7 @@ fn about_page(strings: &'static Strings) -> SettingPage {
                     .label(title)
                     .outline()
                     .with_size(options.size())
-                    .on_click(move |_, _, cx| run(cx))
+                    .on_click(move |_, window, cx| run(window, cx))
             }),
         )
     };
@@ -520,17 +520,30 @@ fn about_page(strings: &'static Strings) -> SettingPage {
                             .on_click(|_, _, cx| cx.open_url(REPOSITORY))
                     }),
                 ),
-                action(strings.reset, |cx| {
-                    edit(cx, |settings| *settings = Settings::default());
-                })
-                .description(strings.reset_hint),
-                action(strings.quit_widget, |cx| {
+                action(strings.reset, confirm_reset).description(strings.reset_hint),
+                action(strings.quit_widget, |_, cx| {
                     process::quit_widget();
                     cx.quit();
                 })
                 .description(strings.quit_widget_hint),
             ]),
         )
+}
+
+fn confirm_reset(window: &mut Window, cx: &mut App) {
+    let strings = cx.global::<Model>().strings();
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        alert
+            .title(strings.reset_question)
+            .description(strings.reset_consequence)
+            .confirm()
+            .ok_text(strings.reset_confirm)
+            .ok_variant(ButtonVariant::Danger)
+            .on_ok(|_, _, cx| {
+                edit(cx, |settings| *settings = Settings::default());
+                true
+            })
+    });
 }
 
 /// A switch for one flag.
