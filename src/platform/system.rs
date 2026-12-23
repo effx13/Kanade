@@ -1,13 +1,17 @@
 //! Small questions for Windows: names, languages, colors, startup.
 #![allow(unsafe_code, reason = "calls Win32 through the windows crate")]
 
-use std::{fs::OpenOptions, io::Write as _, path::Path};
+use std::{
+    fs::{self, OpenOptions},
+    io::Write as _,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context as _, Result};
 use windows::{
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS},
-        Globalization::GetUserDefaultUILanguage,
+        Globalization::{GetUserDefaultGeoName, GetUserDefaultUILanguage},
         System::{
             Com::CoTaskMemFree,
             Registry::{
@@ -25,17 +29,32 @@ use crate::i18n::Language;
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_VALUE: PCWSTR = w!("Kanade");
 
+/// `%LOCALAPPDATA%\Kanade`, for files that may be deleted at any time.
+pub fn cache_directory() -> Result<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA is not set")?;
+    Ok(Path::new(&base).join("Kanade"))
+}
+
+/// Writes `path` in one step, so that nobody reads half a file.
+pub fn replace_file(path: &Path, text: &str) -> Result<()> {
+    let directory = path.parent().context("the file has no folder")?;
+    fs::create_dir_all(directory)
+        .with_context(|| format!("cannot create {}", directory.display()))?;
+    let staged = path.with_extension("tmp");
+    fs::write(&staged, text).with_context(|| format!("cannot write {}", staged.display()))?;
+    fs::rename(&staged, path).with_context(|| format!("cannot replace {}", path.display()))
+}
+
 /// Appends to `%LOCALAPPDATA%\Kanade\kanade.log`. The app has no console.
 ///
 /// Not in the settings directory: the widget reloads when a file there
 /// changes, so logging a failed reload would trigger the next one.
 pub fn log(message: &str) {
-    let Some(base) = std::env::var_os("LOCALAPPDATA") else {
+    let Ok(directory) = cache_directory() else {
         return;
     };
-    let directory = Path::new(&base).join("Kanade");
     // Logging is best effort: a full disk must not take the widget down.
-    let _ = std::fs::create_dir_all(&directory);
+    let _ = fs::create_dir_all(&directory);
     if let Ok(mut file) = OpenOptions::new()
         .create(true)
         .append(true)
@@ -54,6 +73,18 @@ pub fn display_language() -> Language {
         0x11 => "ja",
         _ => "en",
     })
+}
+
+/// The user's country as a two-letter code, if Windows knows it.
+pub fn region() -> Option<String> {
+    let mut name = [0; 8];
+    // SAFETY: the call gets the buffer's length with the buffer.
+    let length = unsafe { GetUserDefaultGeoName(&mut name) };
+    // The length includes the terminating zero.
+    let length = usize::try_from(length).ok()?.checked_sub(1)?;
+    let name = String::from_utf16(name.get(..length)?).ok()?;
+    // Regions such as "Europe" have numbers for names.
+    (name.len() == 2).then_some(name)
 }
 
 /// Whether the taskbar, unlike apps, uses the light theme.

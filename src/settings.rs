@@ -11,7 +11,7 @@ use std::{
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::i18n::Language;
+use crate::{i18n::Language, platform::system::replace_file};
 
 pub const WIDTH_RANGE: std::ops::RangeInclusive<u16> = 160..=640;
 pub const OFFSET_RANGE: std::ops::RangeInclusive<u16> = 0..=1200;
@@ -23,7 +23,10 @@ pub const RADIUS_RANGE: std::ops::RangeInclusive<u8> = 0..=20;
 pub struct Settings {
     /// `None` follows the Windows display language.
     pub language: Option<Language>,
+    /// The settings window's theme.
     pub theme: ThemeChoice,
+    /// The widget's theme, where `System` matches the taskbar it sits on.
+    pub widget_theme: ThemeChoice,
     pub accent: Accent,
     pub side: Side,
     /// Logical pixels between the widget and the edge it is docked to.
@@ -47,6 +50,7 @@ impl Default for Settings {
         Self {
             language: None,
             theme: ThemeChoice::System,
+            widget_theme: ThemeChoice::System,
             accent: Accent::default(),
             side: Side::Right,
             offset: 0,
@@ -267,13 +271,7 @@ impl Settings {
 
     /// Replaces `path` in one step, so the watching widget never reads half a file.
     pub fn save(&self, path: &Path) -> Result<()> {
-        let directory = path.parent().context("settings path has no parent")?;
-        fs::create_dir_all(directory)
-            .with_context(|| format!("cannot create {}", directory.display()))?;
-        let staged = path.with_extension("json.tmp");
-        fs::write(&staged, serde_json::to_string_pretty(self)?)
-            .with_context(|| format!("cannot write {}", staged.display()))?;
-        fs::rename(&staged, path).with_context(|| format!("cannot replace {}", path.display()))
+        replace_file(path, &serde_json::to_string_pretty(self)?)
     }
 
     fn clamped(mut self) -> Self {

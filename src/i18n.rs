@@ -25,6 +25,15 @@ impl Language {
         }
     }
 
+    /// The name Apple's store has for the language.
+    pub fn store_locale(self) -> &'static str {
+        match self {
+            Self::English => "en_us",
+            Self::Korean => "ko_kr",
+            Self::Japanese => "ja_jp",
+        }
+    }
+
     pub fn from_locale(locale: &str) -> Self {
         match locale.split(['-', '_']).next() {
             Some("ko") => Self::Korean,
@@ -79,6 +88,9 @@ pub struct Strings {
     pub width_hint: &'static str,
 
     pub theme: &'static str,
+    pub widget_theme: &'static str,
+    pub widget_theme_hint: &'static str,
+    pub widget_theme_taskbar: &'static str,
     pub theme_light: &'static str,
     pub theme_dark: &'static str,
     pub accent: &'static str,
@@ -160,7 +172,10 @@ static ENGLISH: Strings = Strings {
     width: "Width",
     width_hint: "The widget shrinks when the taskbar is full.",
 
-    theme: "Theme",
+    theme: "Settings window theme",
+    widget_theme: "Widget color",
+    widget_theme_hint: "Light and Dark put a plate of that color behind the widget.",
+    widget_theme_taskbar: "Match the taskbar",
     theme_light: "Light",
     theme_dark: "Dark",
     accent: "Accent color",
@@ -186,7 +201,7 @@ static ENGLISH: Strings = Strings {
     progress_bar_hint: "Click or drag it to seek.",
 
     lyrics_mode: "Synced lyrics",
-    lyrics_mode_hint: "Sends the title and artist of each song to lrclib.net to find its lyrics.",
+    lyrics_mode_hint: "For Apple Music, uses the syllable-timed lyrics the app has downloaded, and sends song numbers to Apple to learn their names. For other apps, looks in AMLL TTML DB on GitHub and on lrclib.net, which receives each title and artist.",
     lyrics_off: "Off",
     lyrics_below_title: "Below the title",
     lyrics_two_lines: "Two lines, no title",
@@ -242,7 +257,10 @@ static KOREAN: Strings = Strings {
     width: "너비",
     width_hint: "작업 표시줄에 자리가 부족하면 자동으로 줄어듭니다.",
 
-    theme: "테마",
+    theme: "설정 창 테마",
+    widget_theme: "위젯 색",
+    widget_theme_hint: "라이트나 다크로 고정하면 위젯 뒤에 그 색의 판이 깔립니다.",
+    widget_theme_taskbar: "작업 표시줄에 맞춤",
     theme_light: "라이트",
     theme_dark: "다크",
     accent: "강조 색",
@@ -268,7 +286,7 @@ static KOREAN: Strings = Strings {
     progress_bar_hint: "클릭하거나 끌어서 재생 위치를 바꿉니다.",
 
     lyrics_mode: "실시간 가사",
-    lyrics_mode_hint: "가사를 찾기 위해 곡 제목과 아티스트를 lrclib.net으로 보냅니다.",
+    lyrics_mode_hint: "Apple Music은 앱이 받아 둔 음절 단위 가사를 쓰고, 곡 이름을 알기 위해 Apple에 곡 번호를 보냅니다. 다른 앱의 가사는 GitHub의 AMLL TTML DB와 lrclib.net에서 찾으며, 곡 제목과 아티스트를 lrclib.net으로 보냅니다.",
     lyrics_off: "끔",
     lyrics_below_title: "제목 아래",
     lyrics_two_lines: "가사만 두 줄로",
@@ -324,7 +342,10 @@ static JAPANESE: Strings = Strings {
     width: "幅",
     width_hint: "タスクバーに空きがないときは自動で縮みます。",
 
-    theme: "テーマ",
+    theme: "設定ウィンドウのテーマ",
+    widget_theme: "ウィジェットの色",
+    widget_theme_hint: "ライトまたはダークに固定すると、その色の背景がウィジェットに付きます。",
+    widget_theme_taskbar: "タスクバーに合わせる",
     theme_light: "ライト",
     theme_dark: "ダーク",
     accent: "アクセントカラー",
@@ -350,7 +371,7 @@ static JAPANESE: Strings = Strings {
     progress_bar_hint: "クリックまたはドラッグで再生位置を変更します。",
 
     lyrics_mode: "同期歌詞",
-    lyrics_mode_hint: "歌詞を探すため、曲名とアーティスト名を lrclib.net に送信します。",
+    lyrics_mode_hint: "Apple Music では、アプリが取得済みの音節単位の歌詞を使い、曲名を調べるため曲番号を Apple に送信します。ほかのアプリの歌詞は GitHub の AMLL TTML DB と lrclib.net で探し、曲名とアーティスト名を lrclib.net に送信します。",
     lyrics_off: "オフ",
     lyrics_below_title: "タイトルの下",
     lyrics_two_lines: "歌詞のみ 2 行",

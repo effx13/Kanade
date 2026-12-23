@@ -21,7 +21,7 @@ all the memory its components used.
 | `src/widget/` | The widget's view, and the loop that keeps its window in the taskbar |
 | `src/settings_window.rs` | The settings window |
 | `src/media/` | Media sessions, album art and playback position |
-| `src/lyrics/` | The LRC parser and the LRCLIB client |
+| `src/lyrics/` | The lyrics sources, tried in order by `mod.rs`, and their parsers |
 | `src/platform/` | Everything that calls Win32 |
 | `src/settings.rs`, `src/i18n.rs`, `src/theme.rs` | Preferences, interface text and colors |
 

@@ -29,6 +29,8 @@ pub struct Snapshot {
 
 #[derive(Clone)]
 pub struct NowPlaying {
+    /// The app user model id of the player.
+    pub source: String,
     pub track: Track,
     pub artwork: Option<Arc<RenderImage>>,
     pub playing: bool,
@@ -93,6 +95,22 @@ impl Timeline {
             .unwrap_or_default();
         (self.position + played).min(self.duration)
     }
+
+    /// Recovers the fraction that players such as Apple Music cut off when
+    /// they report whole seconds. A report of 5 means anything up to 6, so
+    /// `previous` stays right for as long as it agrees with that.
+    fn refine(mut self, previous: &Self) -> Self {
+        const SECOND: Duration = Duration::from_secs(1);
+        let expected = previous.position_at(self.reported_at);
+        let is_cut = self.position.subsec_millis() == 0;
+        if is_cut
+            && previous.duration == self.duration
+            && expected.abs_diff(self.position) < SECOND * 2
+        {
+            self.position = expected.clamp(self.position, self.position + SECOND);
+        }
+        self
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,6 +146,24 @@ mod tests {
         assert_eq!(at(0), Duration::from_secs(90));
         assert_eq!(at(4), Duration::from_secs(98));
         assert_eq!(at(60), Duration::from_secs(100));
+    }
+
+    #[test]
+    fn whole_second_reports_keep_the_known_fraction() {
+        let start = timeline(1.);
+        let report = |after: f64, position: f64| Timeline {
+            position: Duration::from_secs_f64(position),
+            reported_at: start.reported_at + Duration::from_secs_f64(after),
+            ..start
+        };
+        let refined = |after, position| report(after, position).refine(&start).position;
+        // 92.4 was cut to 92.
+        assert_eq!(refined(2.4, 92.), Duration::from_secs_f64(92.4));
+        // The clock was behind.
+        assert_eq!(refined(2.4, 93.), Duration::from_secs(93));
+        // A seek, and a player that reports fractions.
+        assert_eq!(refined(2.4, 10.), Duration::from_secs(10));
+        assert_eq!(refined(2.4, 92.1), Duration::from_secs_f64(92.1));
     }
 
     #[test]

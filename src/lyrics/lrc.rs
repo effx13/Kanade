@@ -2,63 +2,31 @@
 
 use std::time::Duration;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Line {
-    pub at: Duration,
-    pub text: String,
-}
+use super::text::{Line, Lyrics};
 
-/// Synced lyrics in time order.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Lyrics(Vec<Line>);
-
-impl Lyrics {
-    /// Skips lines without a timestamp, which covers metadata such as `[ar:…]`.
-    pub fn parse(source: &str) -> Self {
-        let mut lines = Vec::new();
-        for raw in source.lines() {
-            let mut rest = raw.trim();
-            let mut stamps = Vec::new();
-            while let Some((tag, tail)) = rest
-                .strip_prefix('[')
-                .and_then(|after| after.split_once(']'))
-            {
-                let Some(at) = parse_timestamp(tag) else {
-                    break;
-                };
-                stamps.push(at);
-                rest = tail.trim_start();
-            }
-            lines.extend(stamps.into_iter().map(|at| Line {
-                at,
-                text: rest.to_owned(),
-            }));
+/// Skips lines without a timestamp, which covers metadata such as `[ar:…]`.
+pub fn parse(source: &str) -> Lyrics {
+    let mut lines = Vec::new();
+    for raw in source.lines() {
+        let mut rest = raw.trim();
+        let mut stamps = Vec::new();
+        while let Some((tag, tail)) = rest
+            .strip_prefix('[')
+            .and_then(|after| after.split_once(']'))
+        {
+            let Some(at) = parse_timestamp(tag) else {
+                break;
+            };
+            stamps.push(at);
+            rest = tail.trim_start();
         }
-        lines.sort_by_key(|line| line.at);
-        Self(lines)
+        lines.extend(stamps.into_iter().map(|at| Line {
+            at,
+            text: rest.to_owned(),
+            ..Line::default()
+        }));
     }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// The line being sung at `position`, or `None` before the first one.
-    pub fn index_at(&self, position: Duration) -> Option<usize> {
-        self.0
-            .partition_point(|line| line.at <= position)
-            .checked_sub(1)
-    }
-
-    pub fn text(&self, index: usize) -> Option<&str> {
-        self.0.get(index).map(|line| line.text.as_str())
-    }
-
-    /// When the line after `position` starts.
-    pub fn next_change(&self, position: Duration) -> Option<Duration> {
-        self.0
-            .get(self.0.partition_point(|line| line.at <= position))
-            .map(|line| line.at)
-    }
+    Lyrics::new(lines)
 }
 
 fn parse_timestamp(tag: &str) -> Option<Duration> {
@@ -83,7 +51,7 @@ mod tests {
 
     #[test]
     fn finds_the_line_for_a_position() {
-        let lyrics = Lyrics::parse(SONG);
+        let lyrics = parse(SONG);
         assert_eq!(text_at(&lyrics, 5), None);
         assert_eq!(text_at(&lyrics, 13), Some("first"));
         assert_eq!(text_at(&lyrics, 20), Some("chorus"));
@@ -93,7 +61,7 @@ mod tests {
 
     #[test]
     fn reports_when_the_next_line_starts() {
-        let lyrics = Lyrics::parse(SONG);
+        let lyrics = parse(SONG);
         assert_eq!(
             lyrics.next_change(Duration::ZERO),
             Some(Duration::from_millis(12_500))
@@ -103,7 +71,7 @@ mod tests {
 
     #[test]
     fn text_without_timestamps_is_not_synced() {
-        assert!(Lyrics::parse("just\nwords [not a tag]").is_empty());
-        assert!(Lyrics::parse("[-1:xx] odd\n[00:nan] odd").is_empty());
+        assert!(parse("just\nwords [not a tag]").is_empty());
+        assert!(parse("[-1:xx] odd\n[00:nan] odd").is_empty());
     }
 }

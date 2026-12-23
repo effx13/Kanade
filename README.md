@@ -16,6 +16,8 @@ Written in Rust with [GPUI](https://gpui.rs) and [GPUI Kit](https://gpui-kit.com
 - Works with every app that reports to Windows' media controls: Apple Music,
   Spotify, Cider, foobar2000, and YouTube or any other site in Chrome, Edge and Firefox.
 - Shows synced lyrics in the same two lines, so the taskbar stays as thin as it was.
+  They fill up syllable by syllable where the timing is known.
+- Takes its colors from the taskbar, so it looks like part of it.
 - Hides and slides with the taskbar, stays below full-screen apps, and makes room for taskbar buttons.
 - Lets you choose the items and their order, width, position, colors, text size and more.
 - Speaks English, Korean and Japanese, in light and dark.
@@ -38,8 +40,16 @@ apply at once.
 
 ## Privacy
 
-Kanade makes no network requests unless you turn on lyrics. It then sends the
-title and artist of each song to [LRCLIB](https://lrclib.net).
+Kanade makes no network requests unless you turn on lyrics. Then it looks in
+these places, in this order:
+
+1. For Apple Music, the lyrics the app has already downloaded to this PC. To
+   learn which song a file belongs to, Kanade sends its catalog number to Apple.
+   Apple doesn't document this cache, so an update of the app may end it.
+2. [AMLL TTML DB](https://github.com/amll-dev/amll-ttml-db) on GitHub. Kanade
+   downloads its index and the file of the song it finds there.
+3. [LRCLIB](https://lrclib.net), which receives the title and artist. Its
+   lyrics are timed by line.
 
 ## Build
 

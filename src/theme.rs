@@ -24,24 +24,32 @@ pub struct Palette {
     pub muted: Hsla,
     pub disabled: Hsla,
     pub hover: Hsla,
+    /// A tint as faint as the one behind a hovered taskbar button.
     pub surface: Hsla,
+    pub plate: Option<Hsla>,
     pub track: Hsla,
     pub accent: Hsla,
 }
 
 impl Palette {
-    pub fn new(light: bool, accent: Accent) -> Self {
-        let (text, surface) = if light {
-            (color(INK), color(WHITE).opacity(0.7))
-        } else {
-            (color(WHITE), color(WHITE).opacity(0.08))
-        };
+    /// Follows the taskbar with [`ThemeChoice::System`]. A fixed theme brings
+    /// its own plate, since its text may not be readable on the taskbar.
+    pub fn new(choice: ThemeChoice, taskbar_is_light: bool, accent: Accent) -> Self {
+        let light = is_light(choice, taskbar_is_light);
+        let is_fixed = choice != ThemeChoice::System;
+        let text = color(if light { INK } else { WHITE });
+        let page = color(if light { WHITE } else { NIGHT });
         Self {
             text,
             muted: text.opacity(0.68),
             disabled: text.opacity(0.28),
             hover: text.opacity(0.1),
-            surface,
+            surface: if is_fixed {
+                page.opacity(0.85)
+            } else {
+                text.opacity(0.05)
+            },
+            plate: is_fixed.then(|| page.opacity(0.7)),
             track: text.opacity(0.18),
             accent: visible_accent(accent, light),
         }
@@ -151,6 +159,13 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn only_a_fixed_theme_covers_the_taskbar() {
+        let plate = |choice| Palette::new(choice, false, Accent::default()).plate;
+        assert_eq!(plate(ThemeChoice::System), None);
+        assert!(plate(ThemeChoice::Light).is_some());
     }
 
     #[test]

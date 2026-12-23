@@ -3,6 +3,8 @@
 //! `cargo run --example fake_player [cover image]` publishes one track that
 //! accepts every command, and prints each command it receives. An argument of
 //! `--basic` publishes a session like a browser's, without shuffle or repeat.
+//! The environment variables `KANADE_TITLE`, `KANADE_ARTIST` and
+//! `KANADE_SECONDS` name another song.
 #![allow(clippy::print_stdout, reason = "the printed commands are its purpose")]
 
 use std::{
@@ -25,10 +27,13 @@ use windows::{
     core::{HSTRING, Result, h},
 };
 
-const LENGTH: Duration = Duration::from_secs(354);
+fn setting(name: &str, default: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| default.to_owned())
+}
 
 struct Player {
     controls: SystemMediaTransportControls,
+    length: Duration,
     position: Duration,
     since: Instant,
     playing: bool,
@@ -38,8 +43,8 @@ struct Player {
 impl Player {
     fn publish(&self) -> Result<()> {
         let timeline = SystemMediaTransportControlsTimelineProperties::new()?;
-        timeline.SetEndTime(span(LENGTH))?;
-        timeline.SetMaxSeekTime(span(LENGTH))?;
+        timeline.SetEndTime(span(self.length))?;
+        timeline.SetMaxSeekTime(span(self.length))?;
         timeline.SetPosition(span(self.position()))?;
         self.controls.UpdateTimelineProperties(&timeline)?;
         self.controls.SetPlaybackStatus(if self.playing {
@@ -55,7 +60,7 @@ impl Player {
         } else {
             Duration::ZERO
         };
-        (self.position + played).min(LENGTH)
+        (self.position + played).min(self.length)
     }
 
     fn change(&mut self, position: Duration, playing: bool) -> Result<()> {
@@ -89,8 +94,8 @@ fn main() -> Result<()> {
     let display = controls.DisplayUpdater()?;
     display.SetType(MediaPlaybackType::Music)?;
     let music = display.MusicProperties()?;
-    music.SetTitle(h!("Bohemian Rhapsody"))?;
-    music.SetArtist(h!("Queen"))?;
+    music.SetTitle(&HSTRING::from(setting("KANADE_TITLE", "Bohemian Rhapsody")))?;
+    music.SetArtist(&HSTRING::from(setting("KANADE_ARTIST", "Queen")))?;
     music.SetAlbumTitle(h!("A Night at the Opera"))?;
     if let Some(cover) = cover {
         let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(cover))?.join()?;
@@ -100,6 +105,7 @@ fn main() -> Result<()> {
 
     let player = Arc::new(Mutex::new(Player {
         controls: controls.clone(),
+        length: Duration::from_secs(setting("KANADE_SECONDS", "354").parse().unwrap_or(354)),
         position: Duration::from_secs(48),
         since: Instant::now(),
         playing: true,

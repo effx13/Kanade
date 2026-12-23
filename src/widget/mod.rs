@@ -1,5 +1,6 @@
 //! The widget process: keeps one view alive and a window for it in the taskbar.
 
+mod karaoke;
 mod layout;
 mod view;
 

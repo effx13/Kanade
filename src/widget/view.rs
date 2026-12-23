@@ -1,18 +1,21 @@
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, CursorStyle, FontWeight,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    AnyElement, AppContext as _, ClickEvent, Context, CursorStyle, Font, FontFallbacks, FontWeight,
+    Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ObjectFit, ParentElement as _, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, Window, accesskit::Role,
-    div, img, prelude::FluentBuilder as _, px, relative, svg,
+    div, font, img, prelude::FluentBuilder as _, px, relative, svg,
 };
 
-use super::layout::{BUTTON, GAP, PADDING, TIME, fit};
+use super::{
+    karaoke,
+    layout::{BUTTON, GAP, PADDING, TIME, fit},
+};
 use crate::{
     i18n::Strings,
     icons::Icon,
-    lyrics::{self, Lyrics},
+    lyrics::{self, Fill, Lyrics, Query},
     media::{Command, NowPlaying, Repeat, Service, Snapshot, Track},
     platform::{
         menu::{self, Entry},
@@ -23,6 +26,11 @@ use crate::{
     theme::{self, Palette},
 };
 
+/// What Windows sets the taskbar in.
+const FONT: &str = "Segoe UI Variable Text";
+/// For what the font above lacks. Japanese comes first because the Korean and
+/// Chinese fonts have kana of their own, which look out of place in lyrics.
+const FALLBACK_FONTS: [&str; 3] = ["Yu Gothic UI", "Malgun Gothic", "Microsoft YaHei UI"];
 const GROUP: &str = "widget";
 /// Shown while the singer pauses.
 const REST: &str = "♪";
@@ -65,6 +73,18 @@ impl LyricsState {
             Self::Ready { lyrics, .. } => lyrics.as_ref(),
             _ => None,
         }
+    }
+}
+
+struct TextLine {
+    text: SharedString,
+    /// Set for a line that is being sung and timed to the syllable.
+    fill: Option<Fill>,
+}
+
+impl From<SharedString> for TextLine {
+    fn from(text: SharedString) -> Self {
+        Self { text, fill: None }
     }
 }
 
@@ -130,9 +150,9 @@ impl Widget {
     }
 
     fn palette(&self) -> Palette {
-        let system_is_light = self.status.is_some_and(|status| status.light);
         Palette::new(
-            theme::is_light(self.settings.theme, system_is_light),
+            self.settings.widget_theme,
+            self.status.is_some_and(|status| status.light),
             self.settings.accent,
         )
     }
@@ -150,11 +170,16 @@ impl Widget {
             return;
         }
         let track = now.track.clone();
-        let duration = now.timeline.map(|timeline| timeline.duration);
-        let fetch = cx.background_spawn({
-            let track = track.clone();
-            async move { lyrics::fetch(&track, duration) }
+        let position = now.timeline.map_or(Duration::ZERO, |timeline| {
+            timeline.position_at(Instant::now())
         });
+        let query = Query {
+            source: now.source.clone(),
+            track: track.clone(),
+            duration: now.timeline.map(|timeline| timeline.duration),
+            started: SystemTime::now() - position,
+        };
+        let fetch = cx.background_spawn(async move { lyrics::fetch(&query) });
         let task = cx.spawn({
             let track = track.clone();
             async move |this, cx| {
@@ -265,7 +290,7 @@ impl Widget {
             });
         }
         let light = theme::is_light(
-            self.settings.theme,
+            self.settings.widget_theme,
             self.status.is_some_and(|status| status.light),
         );
         let choice = menu::open(entries, !light);
@@ -290,7 +315,7 @@ impl Widget {
     }
 
     /// The two text lines.
-    fn lines(&self, now: &NowPlaying) -> (SharedString, SharedString) {
+    fn lines(&self, now: &NowPlaying) -> (TextLine, TextLine) {
         let title: SharedString = if now.track.title.is_empty() {
             self.strings().unknown_title.into()
         } else {
@@ -298,21 +323,27 @@ impl Widget {
         };
         if let (Some(fraction), Some(timeline)) = (self.scrub, now.timeline) {
             let target = timeline.duration.mul_f32(fraction);
-            return (title, format_progress(target, timeline.duration).into());
+            let time: SharedString = format_progress(target, timeline.duration).into();
+            return (title.into(), time.into());
         }
-        let artist = now.track.artist.clone().into();
+        let title = TextLine::from(title);
+        let artist = SharedString::from(now.track.artist.clone()).into();
         let (Some(lyrics), Some(timeline)) = (self.lyrics.found(), now.timeline) else {
             return (title, artist);
         };
-        let Some(index) = lyrics.index_at(timeline.position_at(Instant::now())) else {
+        let position = timeline.position_at(Instant::now());
+        let Some(index) = lyrics.index_at(position) else {
             return (title, artist);
         };
-        let line = |index| -> SharedString {
-            match lyrics.text(index) {
+        let line = |index| TextLine {
+            text: match lyrics.text(index) {
                 Some("") => REST.into(),
                 Some(text) => text.to_owned().into(),
                 None => SharedString::default(),
-            }
+            },
+            fill: lyrics
+                .fill(index, position)
+                .filter(|_| lyrics.index_at(position) == Some(index)),
         };
         match self.settings.lyrics {
             LyricsMode::Off => (title, artist),
@@ -445,7 +476,7 @@ impl Widget {
         }
     }
 
-    fn render_text(&self, first: SharedString, second: Option<SharedString>) -> impl IntoElement {
+    fn render_text(&self, first: TextLine, second: Option<TextLine>) -> impl IntoElement {
         let palette = self.palette();
         let size = px(f32::from(self.settings.text_size));
         div()
@@ -454,23 +485,12 @@ impl Widget {
             .px(px(4.))
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .truncate()
-                    .text_size(size)
-                    .line_height(relative(1.35))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(palette.text)
-                    .child(first),
+            .child(render_line(first, size, palette.text, &palette).font_weight(FontWeight::MEDIUM))
+            .children(
+                second
+                    .filter(|line| !line.text.is_empty())
+                    .map(|line| render_line(line, size - px(1.), palette.muted, &palette)),
             )
-            .children(second.filter(|text| !text.is_empty()).map(|text| {
-                div()
-                    .truncate()
-                    .text_size(size - px(1.))
-                    .line_height(relative(1.35))
-                    .text_color(palette.muted)
-                    .child(text)
-            }))
     }
 
     /// Clicks on a disabled button go nowhere, because it blocks no handler
@@ -585,8 +605,11 @@ impl Render for Widget {
             .collect(),
             None => vec![
                 self.render_artwork(None, artwork).into_any_element(),
-                self.render_text(self.strings().nothing_playing.into(), None)
-                    .into_any_element(),
+                self.render_text(
+                    SharedString::from(self.strings().nothing_playing).into(),
+                    None,
+                )
+                .into_any_element(),
             ],
         };
         div()
@@ -594,6 +617,12 @@ impl Render for Widget {
             .group(GROUP)
             .relative()
             .size_full()
+            .font(Font {
+                fallbacks: Some(FontFallbacks::from_fonts(
+                    FALLBACK_FONTS.map(Into::into).to_vec(),
+                )),
+                ..font(FONT)
+            })
             .py(px(2.))
             .child(
                 div()
@@ -605,6 +634,7 @@ impl Render for Widget {
                     .gap(px(GAP))
                     .rounded(px(6.))
                     .overflow_hidden()
+                    .when_some(palette.plate, gpui_kit::Styled::bg)
                     .map(|content| match self.settings.background {
                         Background::None => content,
                         Background::Hover => {
@@ -633,6 +663,21 @@ impl Render for Widget {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| this.finish_scrub(cx)),
             )
+    }
+}
+
+fn render_line(line: TextLine, size: Pixels, color: Hsla, palette: &Palette) -> gpui_kit::Div {
+    let height = (size * 1.35).round();
+    let frame = div().text_size(size).line_height(height);
+    match line.fill {
+        // An element that paints itself has no height of its own.
+        Some(fill) => frame.h(height).w_full().child(karaoke::line(
+            line.text,
+            fill,
+            palette.text,
+            palette.text.opacity(0.4),
+        )),
+        None => frame.truncate().text_color(color).child(line.text),
     }
 }
 

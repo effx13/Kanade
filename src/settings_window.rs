@@ -321,49 +321,61 @@ fn appearance_page(strings: &'static Strings, accent: &Entity<ColorPickerState>)
     SettingPage::new(strings.page_appearance)
         .icon(icon(Icon::Appearance))
         .resettable(false)
-        .group(SettingGroup::new().items([
-            choice(
-                strings.theme,
-                [
-                    (ThemeChoice::System, strings.system_default),
-                    (ThemeChoice::Light, strings.theme_light),
-                    (ThemeChoice::Dark, strings.theme_dark),
-                ],
-                |settings| &mut settings.theme,
-            ),
-            SettingItem::new(
-                strings.accent,
-                SettingField::render(move |options, _, _| {
-                    ColorPicker::new(&accent)
-                        .accessibility_label(strings.accent)
-                        .featured_colors(
-                            Accent::PRESETS
-                                .map(|preset| theme::color(preset.0))
-                                .to_vec(),
-                        )
-                        .with_size(options.size())
-                }),
-            ),
-            choice(
-                strings.background,
-                [
-                    (Background::None, strings.background_none),
-                    (Background::Hover, strings.background_hover),
-                    (Background::Always, strings.background_always),
-                ],
-                |settings| &mut settings.background,
-            ),
-            number(
-                strings.text_size,
-                (*TEXT_SIZE_RANGE.start(), *TEXT_SIZE_RANGE.end(), 1),
-                |settings| &mut settings.text_size,
-            ),
-            number(
-                strings.artwork_radius,
-                (*RADIUS_RANGE.start(), *RADIUS_RANGE.end(), 1),
-                |settings| &mut settings.artwork_radius,
-            ),
-        ]))
+        .group(
+            SettingGroup::new().items([
+                choice(
+                    strings.theme,
+                    [
+                        (ThemeChoice::System, strings.system_default),
+                        (ThemeChoice::Light, strings.theme_light),
+                        (ThemeChoice::Dark, strings.theme_dark),
+                    ],
+                    |settings| &mut settings.theme,
+                ),
+                choice(
+                    strings.widget_theme,
+                    [
+                        (ThemeChoice::System, strings.widget_theme_taskbar),
+                        (ThemeChoice::Light, strings.theme_light),
+                        (ThemeChoice::Dark, strings.theme_dark),
+                    ],
+                    |settings| &mut settings.widget_theme,
+                )
+                .description(strings.widget_theme_hint),
+                SettingItem::new(
+                    strings.accent,
+                    SettingField::render(move |options, _, _| {
+                        ColorPicker::new(&accent)
+                            .accessibility_label(strings.accent)
+                            .featured_colors(
+                                Accent::PRESETS
+                                    .map(|preset| theme::color(preset.0))
+                                    .to_vec(),
+                            )
+                            .with_size(options.size())
+                    }),
+                ),
+                choice(
+                    strings.background,
+                    [
+                        (Background::None, strings.background_none),
+                        (Background::Hover, strings.background_hover),
+                        (Background::Always, strings.background_always),
+                    ],
+                    |settings| &mut settings.background,
+                ),
+                number(
+                    strings.text_size,
+                    (*TEXT_SIZE_RANGE.start(), *TEXT_SIZE_RANGE.end(), 1),
+                    |settings| &mut settings.text_size,
+                ),
+                number(
+                    strings.artwork_radius,
+                    (*RADIUS_RANGE.start(), *RADIUS_RANGE.end(), 1),
+                    |settings| &mut settings.artwork_radius,
+                ),
+            ]),
+        )
 }
 
 fn layout_page(strings: &'static Strings, model: &Model) -> SettingPage {

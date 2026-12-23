@@ -113,6 +113,7 @@ fn run(
         preferred: None,
         watched: Vec::new(),
         media: None,
+        timeline: None,
     };
     state.watch_sessions();
     loop {
@@ -138,6 +139,8 @@ struct State {
     watched: Vec<Watched>,
     /// The last track read, so timeline updates don't decode its art again.
     media: Option<Media>,
+    /// The last timeline read and the track it belongs to.
+    timeline: Option<(Track, Timeline)>,
 }
 
 struct Media {
@@ -231,7 +234,7 @@ impl State {
             .as_ref()
             .is_none_or(|media| media.stale || media.source != source)
         {
-            self.media = Some(read_media(session, source, self.media.take())?);
+            self.media = Some(read_media(session, source.clone(), self.media.take())?);
         }
         let media = self.media.as_ref();
         let playback = session.GetPlaybackInfo()?;
@@ -243,11 +246,20 @@ impl State {
             .and_then(|rate| rate.Value())
             .unwrap_or(1.);
         let can_seek = controls.IsPlaybackPositionEnabled()?;
+        let track = media.map(|media| media.track.clone()).unwrap_or_default();
+        let mut timeline = read_timeline(session, if playing { rate } else { 0. }, can_seek)?;
+        if let (Some(new), Some((known, previous))) = (timeline, &self.timeline)
+            && *known == track
+        {
+            timeline = Some(new.refine(previous));
+        }
+        self.timeline = timeline.map(|timeline| (track.clone(), timeline));
         Ok(NowPlaying {
-            track: media.map(|media| media.track.clone()).unwrap_or_default(),
+            source,
+            track,
             artwork: media.and_then(|media| media.artwork.clone()),
             playing,
-            timeline: read_timeline(session, if playing { rate } else { 0. }, can_seek)?,
+            timeline,
             shuffle: Toggle {
                 value: playback
                     .IsShuffleActive()
