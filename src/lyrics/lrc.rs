@@ -4,6 +4,9 @@ use std::time::Duration;
 
 use super::text::{Line, Lyrics};
 
+/// Shown while the singer pauses.
+const REST: &str = "♪";
+
 /// Skips lines without a timestamp, which covers metadata such as `[ar:…]`.
 pub fn parse(source: &str) -> Lyrics {
     let mut lines = Vec::new();
@@ -22,7 +25,7 @@ pub fn parse(source: &str) -> Lyrics {
         }
         lines.extend(stamps.into_iter().map(|at| Line {
             at,
-            text: rest.to_owned(),
+            text: if rest.is_empty() { REST } else { rest }.to_owned(),
             ..Line::default()
         }));
     }
@@ -55,18 +58,18 @@ mod tests {
         assert_eq!(text_at(&lyrics, 5), None);
         assert_eq!(text_at(&lyrics, 13), Some("first"));
         assert_eq!(text_at(&lyrics, 20), Some("chorus"));
-        assert_eq!(text_at(&lyrics, 31), Some(""));
+        assert_eq!(text_at(&lyrics, 31), Some(REST));
         assert_eq!(text_at(&lyrics, 600), Some("chorus"));
     }
 
     #[test]
-    fn reports_when_the_next_line_starts() {
+    fn reports_when_the_next_line_rolls_in() {
         let lyrics = parse(SONG);
         assert_eq!(
             lyrics.next_change(Duration::ZERO),
-            Some(Duration::from_millis(12_500))
+            Some(Duration::from_millis(12_100))
         );
-        assert_eq!(lyrics.next_change(Duration::from_secs(60)), None);
+        assert_eq!(lyrics.next_change(Duration::from_secs(61)), None);
     }
 
     #[test]

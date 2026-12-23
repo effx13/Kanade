@@ -41,6 +41,8 @@ pub struct Settings {
     pub layout: Layout,
     pub progress_bar: bool,
     pub lyrics: LyricsMode,
+    /// Gives the buttons' space to lyrics until the pointer comes.
+    pub lyrics_hide_buttons: bool,
     /// Milliseconds by which lyrics run ahead, or behind when negative.
     pub lyrics_shift: i16,
     pub show_when_idle: bool,
@@ -65,6 +67,7 @@ impl Default for Settings {
             layout: Layout::default(),
             progress_bar: true,
             lyrics: LyricsMode::Off,
+            lyrics_hide_buttons: true,
             lyrics_shift: 0,
             show_when_idle: true,
             hidden_sources: Vec::new(),

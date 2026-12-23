@@ -2,22 +2,23 @@ use std::time::{Duration, Instant, SystemTime};
 
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, CursorStyle, Font, FontFallbacks, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ObjectFit, ParentElement as _, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, Window, accesskit::Role,
     div, font, img, prelude::FluentBuilder as _, px, relative, svg,
 };
 
 use super::{
-    karaoke,
+    karaoke::{self, Rows},
     layout::{BUTTON, GAP, PADDING, TIME, fit},
 };
 use crate::{
     i18n::Strings,
     icons::Icon,
-    lyrics::{self, Fill, Lyrics, Query},
+    lyrics::{self, Lyrics, Query},
     media::{Command, NowPlaying, Repeat, Service, Snapshot, Track},
     platform::{
+        host,
         menu::{self, Entry},
         process, system,
         taskbar::{Dock, Status},
@@ -32,8 +33,6 @@ const FONT: &str = "Segoe UI Variable Text";
 /// Chinese fonts have kana of their own, which look out of place in lyrics.
 const FALLBACK_FONTS: [&str; 3] = ["Yu Gothic UI", "Malgun Gothic", "Microsoft YaHei UI"];
 const GROUP: &str = "widget";
-/// Shown while the singer pauses.
-const REST: &str = "♪";
 
 pub struct Widget {
     settings: Settings,
@@ -44,6 +43,7 @@ pub struct Widget {
     lyrics: LyricsState,
     /// Where the progress bar is held, from 0 to 1.
     scrub: Option<f32>,
+    hovered: bool,
     /// Redraws when the time or the lyric line changes.
     tick: Option<Task<()>>,
 }
@@ -76,18 +76,6 @@ impl LyricsState {
     }
 }
 
-struct TextLine {
-    text: SharedString,
-    /// Set for a line that is being sung and timed to the syllable.
-    fill: Option<Fill>,
-}
-
-impl From<SharedString> for TextLine {
-    fn from(text: SharedString) -> Self {
-        Self { text, fill: None }
-    }
-}
-
 #[derive(Clone, Debug)]
 enum MenuAction {
     Prefer(Option<String>),
@@ -105,6 +93,7 @@ impl Widget {
             preferred: None,
             lyrics: LyricsState::None,
             scrub: None,
+            hovered: false,
             tick: None,
         }
     }
@@ -329,8 +318,19 @@ impl Widget {
         .detach();
     }
 
-    /// The two text lines.
-    fn lines(&self, now: &NowPlaying) -> (TextLine, TextLine) {
+    /// The line of lyrics to show and the position it is at, if lyrics are on
+    /// and the song has reached them.
+    fn lyrics_now(&self) -> Option<(&Lyrics, usize, Duration)> {
+        if self.settings.lyrics == LyricsMode::Off || self.scrub.is_some() {
+            return None;
+        }
+        let lyrics = self.lyrics.found()?;
+        let timeline = self.snapshot.now_playing.as_ref()?.timeline?;
+        let position = self.lyrics_position(timeline.position_at(Instant::now()));
+        Some((lyrics, lyrics.index_at(position)?, position))
+    }
+
+    fn render_track(&self, now: &NowPlaying, height: Pixels) -> AnyElement {
         let title: SharedString = if now.track.title.is_empty() {
             self.strings().unknown_title.into()
         } else {
@@ -338,33 +338,64 @@ impl Widget {
         };
         if let (Some(fraction), Some(timeline)) = (self.scrub, now.timeline) {
             let target = timeline.duration.mul_f32(fraction);
-            let time: SharedString = format_progress(target, timeline.duration).into();
-            return (title.into(), time.into());
+            let time = format_progress(target, timeline.duration);
+            return self
+                .render_text(title, Some(time.into()))
+                .into_any_element();
         }
-        let title = TextLine::from(title);
-        let artist = SharedString::from(now.track.artist.clone()).into();
-        let (Some(lyrics), Some(timeline)) = (self.lyrics.found(), now.timeline) else {
-            return (title, artist);
+        let Some((lyrics, index, position)) = self.lyrics_now() else {
+            let artist = now.track.artist.clone();
+            return self
+                .render_text(title, Some(artist.into()))
+                .into_any_element();
         };
-        let position = self.lyrics_position(timeline.position_at(Instant::now()));
-        let Some(index) = lyrics.index_at(position) else {
-            return (title, artist);
-        };
-        let line = |index| TextLine {
-            text: match lyrics.text(index) {
-                Some("") => REST.into(),
-                Some(text) => text.to_owned().into(),
-                None => SharedString::default(),
-            },
-            fill: lyrics
-                .fill(index, position)
-                .filter(|_| lyrics.index_at(position) == Some(index)),
-        };
-        match self.settings.lyrics {
-            LyricsMode::Off => (title, artist),
-            LyricsMode::BelowTitle => (title, line(index)),
-            LyricsMode::TwoLines => (line(index), line(index + 1)),
+        let palette = self.palette();
+        let size = f32::from(self.settings.text_size);
+        let column = div()
+            .flex_1()
+            .min_w_0()
+            .px(px(4.))
+            .flex()
+            .flex_col()
+            .font_weight(FontWeight::MEDIUM);
+        let block = |rows: &Rows| karaoke::block(lyrics, index, position, rows, palette.text);
+        if self.settings.lyrics == LyricsMode::TwoLines {
+            let rows = Rows::new(&[size + 2., size - 1.], height.into());
+            return column.child(block(&rows)).into_any_element();
         }
+        let title_size = px(size - 2.);
+        let title_height = title_size * 1.3;
+        let rows = Rows::new(&[size + 2.], (height - title_height).into());
+        column
+            .child(
+                div()
+                    .truncate()
+                    .font_weight(FontWeight::NORMAL)
+                    .text_size(title_size)
+                    .line_height(title_height)
+                    .text_color(palette.muted)
+                    .child(title),
+            )
+            .child(block(&rows))
+            .into_any_element()
+    }
+
+    /// The chosen items, without modes the player doesn't let others change,
+    /// and without any buttons while lyrics use their space.
+    fn items(&self, now: &NowPlaying) -> impl Iterator<Item = Item> {
+        let is_narrowed =
+            self.settings.lyrics_hide_buttons && !self.hovered && self.lyrics_now().is_some();
+        let has_shuffle = now.shuffle.enabled;
+        let has_repeat = now.repeat.enabled;
+        self.settings
+            .layout
+            .visible()
+            .filter(move |item| match item {
+                Item::Shuffle => has_shuffle && !is_narrowed,
+                Item::Repeat => has_repeat && !is_narrowed,
+                Item::Previous | Item::PlayPause | Item::Next => !is_narrowed,
+                Item::Artwork | Item::Text | Item::Time => true,
+            })
     }
 
     fn render_item(
@@ -372,6 +403,7 @@ impl Widget {
         item: Item,
         now: &NowPlaying,
         artwork: Pixels,
+        height: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let strings = self.strings();
@@ -379,8 +411,8 @@ impl Widget {
         match item {
             Item::Artwork => self.render_artwork(Some(now), artwork).into_any_element(),
             Item::Text => {
-                let (first, second) = self.lines(now);
-                self.render_text(first, Some(second)).into_any_element()
+                // The progress bar and the padding need the rest.
+                self.render_track(now, height - px(9.))
             }
             Item::Time => {
                 let text = now.timeline.map(|timeline| {
@@ -491,7 +523,7 @@ impl Widget {
         }
     }
 
-    fn render_text(&self, first: TextLine, second: Option<TextLine>) -> impl IntoElement {
+    fn render_text(&self, first: SharedString, second: Option<SharedString>) -> impl IntoElement {
         let palette = self.palette();
         let size = px(f32::from(self.settings.text_size));
         div()
@@ -500,12 +532,23 @@ impl Widget {
             .px(px(4.))
             .flex()
             .flex_col()
-            .child(render_line(first, size, palette.text, &palette).font_weight(FontWeight::MEDIUM))
-            .children(
-                second
-                    .filter(|line| !line.text.is_empty())
-                    .map(|line| render_line(line, size - px(1.), palette.muted, &palette)),
+            .child(
+                div()
+                    .truncate()
+                    .text_size(size)
+                    .line_height(relative(1.35))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(palette.text)
+                    .child(first),
             )
+            .children(second.filter(|text| !text.is_empty()).map(|text| {
+                div()
+                    .truncate()
+                    .text_size(size - px(1.))
+                    .line_height(relative(1.35))
+                    .text_color(palette.muted)
+                    .child(text)
+            }))
     }
 
     /// Clicks on a disabled button go nowhere, because it blocks no handler
@@ -609,27 +652,28 @@ impl Render for Widget {
         // Leaves room for the progress bar below.
         let artwork = (viewport.height - px(14.)).clamp(px(16.), px(40.));
         let now = self.snapshot.now_playing.clone();
+        host::set_smooth(
+            self.lyrics_now()
+                .is_some_and(|(lyrics, _, position)| lyrics.is_rolling(position)),
+        );
         let content: Vec<AnyElement> = match &now {
-            Some(now) => fit(
-                self.settings.layout.visible(),
-                viewport.width.into(),
-                artwork.into(),
-            )
-            .into_iter()
-            .map(|item| self.render_item(item, now, artwork, cx))
-            .collect(),
+            Some(now) => fit(self.items(now), viewport.width.into(), artwork.into())
+                .into_iter()
+                .map(|item| self.render_item(item, now, artwork, viewport.height, cx))
+                .collect(),
             None => vec![
                 self.render_artwork(None, artwork).into_any_element(),
-                self.render_text(
-                    SharedString::from(self.strings().nothing_playing).into(),
-                    None,
-                )
-                .into_any_element(),
+                self.render_text(self.strings().nothing_playing.into(), None)
+                    .into_any_element(),
             ],
         };
         div()
             .id(GROUP)
             .group(GROUP)
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                this.hovered = *hovered;
+                cx.notify();
+            }))
             .relative()
             .size_full()
             .font(Font {
@@ -678,21 +722,6 @@ impl Render for Widget {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| this.finish_scrub(cx)),
             )
-    }
-}
-
-fn render_line(line: TextLine, size: Pixels, color: Hsla, palette: &Palette) -> gpui_kit::Div {
-    let height = (size * 1.35).round();
-    let frame = div().text_size(size).line_height(height);
-    match line.fill {
-        // An element that paints itself has no height of its own.
-        Some(fill) => frame.h(height).w_full().child(karaoke::line(
-            line.text,
-            fill,
-            palette.text,
-            palette.text.opacity(0.4),
-        )),
-        None => frame.truncate().text_color(color).child(line.text),
     }
 }
 

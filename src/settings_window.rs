@@ -453,6 +453,10 @@ fn lyrics_page(strings: &'static Strings) -> SettingPage {
                     |settings| &mut settings.lyrics,
                 )
                 .description(strings.lyrics_mode_hint),
+                toggle(strings.lyrics_hide_buttons, |settings| {
+                    &mut settings.lyrics_hide_buttons
+                })
+                .description(strings.lyrics_hide_buttons_hint),
                 number(
                     strings.lyrics_shift,
                     (*LYRICS_SHIFT_RANGE.start(), *LYRICS_SHIFT_RANGE.end(), 100),

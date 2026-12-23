@@ -120,6 +120,8 @@ pub struct Strings {
     pub lyrics_off: &'static str,
     pub lyrics_below_title: &'static str,
     pub lyrics_two_lines: &'static str,
+    pub lyrics_hide_buttons: &'static str,
+    pub lyrics_hide_buttons_hint: &'static str,
     pub lyrics_shift: &'static str,
     pub lyrics_shift_hint: &'static str,
 
@@ -207,6 +209,8 @@ static ENGLISH: Strings = Strings {
     lyrics_off: "Off",
     lyrics_below_title: "Below the title",
     lyrics_two_lines: "Two lines, no title",
+    lyrics_hide_buttons: "Wide lyrics",
+    lyrics_hide_buttons_hint: "Hides the buttons while lyrics show. They come back when you point at the widget.",
     lyrics_shift: "Timing, in milliseconds",
     lyrics_shift_hint: "Raise it when lyrics come late. Lower it when they come early, such as with Bluetooth headphones.",
 
@@ -294,6 +298,8 @@ static KOREAN: Strings = Strings {
     lyrics_off: "끔",
     lyrics_below_title: "제목 아래",
     lyrics_two_lines: "가사만 두 줄로",
+    lyrics_hide_buttons: "가사 넓게 보기",
+    lyrics_hide_buttons_hint: "가사가 나오는 동안 버튼을 숨깁니다. 위젯에 마우스를 올리면 다시 나타납니다.",
     lyrics_shift: "싱크 조절(밀리초)",
     lyrics_shift_hint: "가사가 늦으면 올리고, 블루투스 이어폰처럼 소리가 늦어 가사가 빠르면 내리세요.",
 
@@ -381,6 +387,8 @@ static JAPANESE: Strings = Strings {
     lyrics_off: "オフ",
     lyrics_below_title: "タイトルの下",
     lyrics_two_lines: "歌詞のみ 2 行",
+    lyrics_hide_buttons: "歌詞を広く表示",
+    lyrics_hide_buttons_hint: "歌詞の表示中はボタンを隠します。ウィジェットにマウスを重ねると、また現れます。",
     lyrics_shift: "タイミング調整(ミリ秒)",
     lyrics_shift_hint: "歌詞が遅いときは上げ、Bluetooth イヤホンなどで歌詞が早いときは下げてください。",
 

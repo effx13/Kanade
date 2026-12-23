@@ -1,5 +1,6 @@
 //! Windows integration. Everything that needs `unsafe` lives below this module.
 
+pub mod apple_music;
 pub mod host;
 pub mod menu;
 pub mod occupancy;

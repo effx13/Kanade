@@ -4,8 +4,15 @@ use std::time::Duration;
 
 /// The time between two steps of a syllable that is being sung.
 const FRAME: Duration = Duration::from_millis(33);
-/// A pause this long between two lines is shown as one.
+/// The time between two steps of a line that rolls into place.
+const ROLL_FRAME: Duration = Duration::from_millis(16);
+/// How long a line takes to roll into place.
+const ROLL: Duration = Duration::from_millis(400);
+/// A pause this long between two lines gets dots that fill up.
 const LONG_PAUSE: Duration = Duration::from_secs(5);
+const DOTS: &str = "● ● ●";
+/// Where each dot ends, in bytes.
+const DOT_ENDS: [usize; 3] = [3, 7, 11];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Line {
@@ -37,7 +44,12 @@ pub struct Fill {
 
 /// Synced lyrics in time order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Lyrics(Vec<Line>);
+pub struct Lyrics {
+    lines: Vec<Line>,
+    /// When each line takes the first row. That is before its first word if
+    /// the line before leaves the time.
+    turns: Vec<Duration>,
+}
 
 impl Lyrics {
     pub fn new(mut lines: Vec<Line>) -> Self {
@@ -46,42 +58,77 @@ impl Lyrics {
             .windows(2)
             .filter_map(|pair| {
                 let at = pair[0].end?;
-                (pair[1].at.saturating_sub(at) >= LONG_PAUSE).then(|| Line {
+                let length = pair[1].at.saturating_sub(at);
+                (length >= LONG_PAUSE).then(|| Line {
                     at,
-                    ..Line::default()
+                    end: Some(pair[1].at),
+                    text: DOTS.into(),
+                    syllables: (0..3)
+                        .map(|dot| Syllable {
+                            start: at + length * dot / 3,
+                            end: at + length * (dot + 1) / 3,
+                            text_end: DOT_ENDS[dot as usize],
+                        })
+                        .collect(),
                 })
             })
             .collect();
         lines.extend(pauses);
         lines.sort_by_key(|line| line.at);
-        Self(lines)
+        let turns = lines
+            .iter()
+            .enumerate()
+            .map(|(index, line)| {
+                let free = match index.checked_sub(1) {
+                    Some(previous) => lines[previous].end.unwrap_or(line.at),
+                    None => Duration::ZERO,
+                };
+                line.at.saturating_sub(ROLL).max(free).min(line.at)
+            })
+            .collect();
+        Self { lines, turns }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.lines.is_empty()
     }
 
-    /// The line being sung at `position`, or `None` before the first one.
+    /// The line in the first row at `position`, or `None` before any.
     pub fn index_at(&self, position: Duration) -> Option<usize> {
-        self.0
-            .partition_point(|line| line.at <= position)
+        self.turns
+            .partition_point(|turn| *turn <= position)
             .checked_sub(1)
     }
 
+    /// How far a line has rolled into the first row, from 0 to 1.
+    pub fn turn(&self, index: usize, position: Duration) -> f32 {
+        let since = self
+            .turns
+            .get(index)
+            .map_or(ROLL, |turn| position.saturating_sub(*turn));
+        since.div_duration_f32(ROLL).min(1.)
+    }
+
+    /// Whether a line is rolling, which needs more frames than singing.
+    pub fn is_rolling(&self, position: Duration) -> bool {
+        self.index_at(position)
+            .is_some_and(|index| self.turn(index, position) < 1.)
+    }
+
     pub fn text(&self, index: usize) -> Option<&str> {
-        self.0.get(index).map(|line| line.text.as_str())
+        self.lines.get(index).map(|line| line.text.as_str())
     }
 
     pub fn first_sung(&self) -> Option<Duration> {
-        self.0
+        self.lines
             .iter()
-            .find(|line| !line.text.is_empty())
+            .find(|line| line.text.chars().any(char::is_alphanumeric))
             .map(|line| line.at)
     }
 
     /// How far the singer is into a line, or `None` without syllable timing.
     pub fn fill(&self, index: usize, position: Duration) -> Option<Fill> {
-        let syllables = &self.0.get(index)?.syllables;
+        let syllables = &self.lines.get(index)?.syllables;
         if syllables.is_empty() {
             return None;
         }
@@ -115,24 +162,27 @@ impl Lyrics {
         })
     }
 
-    /// When the picture changes next: a frame later during a syllable, else
-    /// at the next syllable or line.
+    /// When the picture changes next: a frame later during a movement, else at
+    /// the next syllable or line.
     pub fn next_change(&self, position: Duration) -> Option<Duration> {
-        let next = self.0.partition_point(|line| line.at <= position);
-        let next_line = self.0.get(next).map(|line| line.at);
-        let next_syllable = next.checked_sub(1).and_then(|current| {
-            let syllables = &self.0[current].syllables;
+        if self.is_rolling(position) {
+            return Some(position + ROLL_FRAME);
+        }
+        let current = self.index_at(position);
+        let next_line = self.turns.get(current.map_or(0, |index| index + 1));
+        let next_syllable = current.and_then(|current| {
+            let syllables = &self.lines[current].syllables;
             let started = syllables.partition_point(|syllable| syllable.start <= position);
-            let singing = started
+            let is_singing = started
                 .checked_sub(1)
                 .is_some_and(|current| position < syllables[current].end);
-            if singing {
+            if is_singing {
                 Some(position + FRAME)
             } else {
                 syllables.get(started).map(|syllable| syllable.start)
             }
         });
-        next_line.into_iter().chain(next_syllable).min()
+        next_line.copied().into_iter().chain(next_syllable).min()
     }
 }
 
@@ -179,19 +229,38 @@ mod tests {
     }
 
     #[test]
-    fn frames_are_only_needed_while_singing() {
+    fn frames_are_only_needed_while_something_moves() {
         let next = |at| song().next_change(seconds(at)).unwrap();
-        assert_eq!(next(0.), seconds(1.));
+        assert_eq!(next(0.), seconds(0.6));
+        assert_eq!(next(0.7), seconds(0.7) + ROLL_FRAME);
         assert_eq!(next(1.5), seconds(1.5) + FRAME);
         assert_eq!(next(2.5), seconds(3.));
-        assert_eq!(next(4.), seconds(20.));
+        assert_eq!(song().next_change(seconds(21.)), None);
     }
 
     #[test]
-    fn a_long_pause_gets_an_empty_line() {
+    fn a_line_rolls_in_before_it_is_sung() {
         let song = song();
-        let index = song.index_at(seconds(10.)).unwrap();
-        assert_eq!(song.text(index), Some(""));
+        assert_eq!(song.index_at(seconds(0.5)), None);
+        assert_eq!(song.index_at(seconds(0.7)), Some(0));
+        assert!((song.turn(0, seconds(0.8)) - 0.5).abs() < 0.01);
+        assert!((song.turn(0, seconds(1.)) - 1.).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_line_waits_for_the_one_before() {
+        let song = Lyrics::new(vec![line(1., 2.9, "a", &[]), line(3., 4., "b", &[])]);
+        assert_eq!(song.index_at(seconds(2.8)), Some(0));
+        assert_eq!(song.index_at(seconds(2.95)), Some(1));
+    }
+
+    #[test]
+    fn a_long_pause_gets_dots() {
+        let song = song();
+        let index = song.index_at(seconds(12.)).unwrap();
+        assert_eq!(song.text(index), Some(DOTS));
+        let fill = song.fill(index, seconds(12.)).unwrap();
+        assert_eq!(&DOTS[fill.from..fill.to], " ●");
         assert_eq!(song.text(index + 1), Some("later"));
     }
 }

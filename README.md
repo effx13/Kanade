@@ -16,14 +16,15 @@ Written in Rust with [GPUI](https://gpui.rs) and [GPUI Kit](https://gpui-kit.com
 - Works with every app that reports to Windows' media controls: Apple Music,
   Spotify, Cider, foobar2000, and YouTube or any other site in Chrome, Edge and Firefox.
 - Shows synced lyrics in the same two lines, so the taskbar stays as thin as it was.
-  They fill up syllable by syllable where the timing is known.
+  They fill up syllable by syllable where the timing is known, and take over the
+  space of the buttons until you point at the widget.
 - Takes its colors from the taskbar, so it looks like part of it.
 - Hides and slides with the taskbar, stays below full-screen apps, and makes room for taskbar buttons.
 - Lets you choose the items and their order, width, position, colors, text size and more.
 - Speaks English, Korean and Japanese, in light and dark.
 
-A button is dimmed when the playing app doesn't support it. Browsers, for
-example, have no shuffle or repeat.
+A button is dimmed when the playing app doesn't support it, and shuffle and
+repeat are hidden. Apple Music and browsers offer neither.
 
 ## Requirements
 

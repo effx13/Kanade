@@ -24,7 +24,7 @@ use windows::{
 
 use super::{Command, NowPlaying, Repeat, Snapshot, Source, Timeline, Toggle, Track, artwork};
 use crate::platform::{
-    system,
+    apple_music, system,
     winrt::{join_apartment, wait},
 };
 
@@ -172,9 +172,16 @@ impl State {
             Message::Hide(sources) => self.hidden = sources,
             Message::Prefer(source) => self.preferred = source,
             Message::Command(command) => {
-                if let Some(watched) = self.active()
-                    && let Err(error) = execute(&watched.session, command)
-                {
+                let Some(watched) = self.active() else {
+                    return;
+                };
+                let result = match command {
+                    Command::Seek(position) if apple_music::is_app(&watched.source.id) => {
+                        apple_music::seek(position)
+                    }
+                    _ => execute(&watched.session, command).map_err(Into::into),
+                };
+                if let Err(error) = result {
                     system::log(&format!("{command:?} failed: {error:#}"));
                 }
             }
@@ -254,7 +261,7 @@ impl State {
             .PlaybackRate()
             .and_then(|rate| rate.Value())
             .unwrap_or(1.);
-        let can_seek = controls.IsPlaybackPositionEnabled()?;
+        let can_seek = controls.IsPlaybackPositionEnabled()? || apple_music::is_app(&source);
         let track = media.map(|media| media.track.clone()).unwrap_or_default();
         let artwork = media.and_then(|media| media.artwork.clone());
         let rate = if playing { rate } else { 0. };

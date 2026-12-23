@@ -27,11 +27,19 @@ use windows::Win32::{
 
 use super::taskbar::Dock;
 
-/// The shortest time between two paints, about 30 a second.
+/// The shortest time between two paints, about 30 a second, and 60 while
+/// something moves.
 const PAINT_INTERVAL: Duration = Duration::from_millis(32);
+const SMOOTH_INTERVAL: Duration = Duration::from_millis(15);
 
 thread_local! {
+    static SMOOTH: Cell<bool> = const { Cell::new(false) };
     static LAST_PAINT: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// Paints more often from now on, or less again. Call on the UI thread.
+pub fn set_smooth(smooth: bool) {
+    SMOOTH.set(smooth);
 }
 
 /// The native side of the widget's window.
@@ -131,7 +139,12 @@ unsafe extern "system" fn filter_messages(
 /// don't wake the thread. Skipping paints without sleeping saved little,
 /// because most of the cost was waking up.
 fn wait_to_paint() -> bool {
-    let due = LAST_PAINT.get().map(|last| last + PAINT_INTERVAL);
+    let interval = if SMOOTH.get() {
+        SMOOTH_INTERVAL
+    } else {
+        PAINT_INTERVAL
+    };
+    let due = LAST_PAINT.get().map(|last| last + interval);
     let left = due.map_or(Duration::ZERO, |due| {
         due.saturating_duration_since(Instant::now())
     });
