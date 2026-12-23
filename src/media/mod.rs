@@ -114,30 +114,37 @@ impl Timeline {
         /// Reports arrive with a delay that varies this much.
         const JITTER: Duration = Duration::from_millis(60);
 
-        // Zero is also what a player says while a song still loads.
-        if self.position.is_zero() {
-            return self;
-        }
-        let (mut from, mut to) = (self.position, self.position + SECOND);
+        let (from, to) = (self.position, self.position + SECOND);
         if let Some(previous) = previous
             && previous.duration == self.duration
             && !previous.position.is_zero()
         {
-            let earliest = previous.earliest_at(self.reported_at);
+            // A start that was heard is dated ahead of the reports.
+            let at = self.reported_at.max(previous.reported_at);
+            let earliest = previous.earliest_at(at);
             let latest = earliest + previous.spread;
             // Anything else is a seek or a stall, after which only the report
             // counts.
             if earliest <= to + JITTER && latest + JITTER >= from {
-                (from, to) = (earliest.clamp(from, to), latest.clamp(from, to));
+                self.reported_at = at;
+                self.position = earliest.clamp(from, to);
+                self.spread = latest.clamp(from, to).saturating_sub(self.position);
+                return self;
             }
         }
-        self.position = from;
-        self.spread = to.saturating_sub(from);
+        // Zero is also what a player says while a song still loads.
+        if !self.position.is_zero() {
+            self.spread = SECOND;
+        }
         self
     }
 
     /// The same position with a new rate, for when only the rate changed.
     fn continued(&self, now: Instant, rate: f64) -> Self {
+        if (rate - self.rate).abs() < f64::EPSILON {
+            return *self;
+        }
+        let now = now.max(self.reported_at);
         Self {
             position: self.earliest_at(now).min(self.duration),
             reported_at: now,
@@ -233,6 +240,48 @@ mod tests {
         let end = follow(&REPORTS);
         assert!(error(&end, 12_285) <= Duration::from_millis(30), "{end:?}");
         assert!(end.spread <= Duration::from_millis(60), "{end:?}");
+    }
+
+    #[test]
+    fn a_heard_start_survives_the_first_reports() {
+        // The song was heard to start 1.7 s before the report of 1, while the
+        // player still said 0.
+        let heard = Timeline {
+            duration: Duration::from_secs(253),
+            position: Duration::from_millis(1),
+            spread: Duration::from_millis(80),
+            ..timeline(1.)
+        };
+        let report = |at, seconds| Timeline {
+            position: Duration::from_secs(seconds),
+            spread: Duration::ZERO,
+            reported_at: heard.reported_at + Duration::from_millis(at),
+            ..heard
+        };
+        let after = report(1700, 1).narrow(Some(&report(500, 0).narrow(Some(&heard))));
+        assert_eq!(after.position, Duration::from_millis(1701));
+        assert_eq!(after.spread, Duration::from_millis(80));
+    }
+
+    #[test]
+    fn a_heard_start_dated_ahead_is_kept() {
+        let now = Instant::now();
+        let heard = Timeline {
+            position: Duration::from_millis(1),
+            spread: Duration::from_millis(100),
+            reported_at: now + Duration::from_millis(720),
+            ..timeline(1.)
+        };
+        let zero = Timeline {
+            position: Duration::ZERO,
+            spread: Duration::ZERO,
+            reported_at: now + Duration::from_millis(500),
+            ..heard
+        };
+        for after in [heard.continued(now, 1.), zero.narrow(Some(&heard))] {
+            assert_eq!(after.position, heard.position);
+            assert_eq!(after.reported_at, heard.reported_at);
+        }
     }
 
     #[test]

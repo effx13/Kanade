@@ -1,6 +1,8 @@
-//! Seeking in Apple Music, which offers it to no one else: Windows' media
-//! controls say its position can't be changed. Its own slider can be moved the
-//! way a screen reader would.
+//! What the Apple Music app does differently from other players.
+//!
+//! It tells Windows' media controls that its position can't be changed, but
+//! its own slider can be moved the way a screen reader would. The position it
+//! reports is cut to seconds and runs behind the sound.
 #![allow(unsafe_code, reason = "calls COM through the windows crate")]
 
 use std::time::Duration;
@@ -21,6 +23,13 @@ use windows::{
 };
 
 const APP: &str = "AppleInc.AppleMusicWin_";
+/// The program that makes the app's sound.
+pub const PLAYER: &str = "AMPLibraryAgent";
+/// How far the reported position is behind the sound. Measured in two ways that
+/// agree: from the first sound of a song to the start its reports imply
+/// (0.73 s), and from the end its reports imply back to the moment the next
+/// song came (0.70 to 0.90 s).
+pub const REPORT_LAG: Duration = Duration::from_millis(720);
 const SLIDER: &str = "LCDScrubber";
 
 pub fn is_app(source: &str) -> bool {

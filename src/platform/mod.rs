@@ -6,6 +6,7 @@ pub mod menu;
 pub mod occupancy;
 pub mod placement;
 pub mod process;
+pub mod sound;
 pub mod system;
 pub mod taskbar;
 pub mod winrt;

@@ -24,10 +24,14 @@ use windows::{
 
 use super::{Command, NowPlaying, Repeat, Snapshot, Source, Timeline, Toggle, Track, artwork};
 use crate::platform::{
-    apple_music, system,
+    apple_music, sound, system,
     winrt::{join_apartment, wait},
 };
 
+/// Songs begin with a short silence, about 0.1 s in most.
+const HEARD_SPREAD: Duration = Duration::from_millis(100);
+/// How long a song may take to load.
+const LISTEN: Duration = Duration::from_secs(4);
 const TIMEOUT: Duration = Duration::from_secs(2);
 /// Seconds between the `WinRT` epoch (1601) and the Unix epoch.
 const EPOCH_GAP: u64 = 11_644_473_600;
@@ -37,6 +41,12 @@ enum Message {
     MediaChanged,
     PlaybackChanged,
     Command(Command),
+    /// The song that is playing was heard to start, or go on, at a position.
+    Heard {
+        track: Track,
+        at: Instant,
+        position: Duration,
+    },
     Hide(Vec<String>),
     Prefer(Option<String>),
 }
@@ -171,12 +181,37 @@ impl State {
             Message::PlaybackChanged => {}
             Message::Hide(sources) => self.hidden = sources,
             Message::Prefer(source) => self.preferred = source,
+            Message::Heard {
+                track,
+                at,
+                position,
+            } => {
+                // Reports run behind, so they get there later.
+                let at = at + apple_music::REPORT_LAG;
+                if let Some(clock) = &mut self.clock
+                    && clock.track == track
+                    && clock.timeline.rate > 0.
+                    // A song whose reports have moved on was heard too late.
+                    && (!position.is_zero() || clock.report.position == 0)
+                {
+                    clock.timeline = Timeline {
+                        // Zero would mean that the song is still loading.
+                        position: position.max(Duration::from_millis(1)),
+                        spread: HEARD_SPREAD,
+                        reported_at: at,
+                        ..clock.timeline
+                    };
+                }
+            }
             Message::Command(command) => {
                 let Some(watched) = self.active() else {
                     return;
                 };
                 let result = match command {
                     Command::Seek(position) if apple_music::is_app(&watched.source.id) => {
+                        if let Some(clock) = &self.clock {
+                            self.listen(clock.track.clone(), position);
+                        }
                         apple_music::seek(position)
                     }
                     _ => execute(&watched.session, command).map_err(Into::into),
@@ -317,6 +352,7 @@ impl State {
             self.exact_sources.push(source.to_owned());
         }
         let previous = self.clock.as_ref().filter(|clock| clock.track == *track);
+        let is_new = previous.is_none();
         if let Some(clock) = previous.filter(|clock| clock.report == report) {
             timeline = Timeline {
                 can_seek,
@@ -330,7 +366,41 @@ impl State {
             report,
             timeline,
         });
+        if apple_music::is_app(source) {
+            if is_new && rate > 0. && timeline.position.is_zero() {
+                self.listen(track.clone(), Duration::ZERO);
+            }
+            if rate > 0. {
+                // Moving the date, not the position, keeps a heard start at zero.
+                if !timeline.position.is_zero()
+                    && let Some(at) = timeline.reported_at.checked_sub(apple_music::REPORT_LAG)
+                {
+                    timeline.reported_at = at;
+                }
+            } else if !timeline.position.is_zero() {
+                timeline.position += apple_music::REPORT_LAG;
+            }
+        }
         Ok(Some(timeline))
+    }
+
+    /// Reports when Apple Music is next heard to start, which is at `position`.
+    fn listen(&self, track: Track, position: Duration) {
+        let messages = self.messages.clone();
+        thread::spawn(move || {
+            match sound::next_onset(apple_music::PLAYER, LISTEN) {
+                Ok(Some(at)) => {
+                    // Fails only when the widget is closing.
+                    let _ = messages.send(Message::Heard {
+                        track,
+                        at,
+                        position,
+                    });
+                }
+                Ok(None) => {}
+                Err(error) => system::log(&format!("cannot hear Apple Music: {error:#}")),
+            }
+        });
     }
 }
 
