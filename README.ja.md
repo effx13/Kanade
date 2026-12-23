@@ -1,9 +1,13 @@
-# Kanade
+# <img src="assets/icon.png" width="32" alt=""> Kanade
 
 Windows のタスクバーの中で動く軽量なメディアウィジェットです。
 Rust と [GPUI](https://gpui.rs)、[GPUI Kit](https://gpui-kit.com) で作られ、WebView は使いません。
 
 [English](README.md) · [한국어](README.ko.md)
+
+<img src="docs/widget.png" width="340" alt="曲を再生中のウィジェット">
+
+<img src="docs/settings.png" width="600" alt="設定ウィンドウ">
 
 ## 機能
 

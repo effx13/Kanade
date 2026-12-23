@@ -1,9 +1,13 @@
-# Kanade
+# <img src="assets/icon.png" width="32" alt=""> Kanade
 
 Windows 작업 표시줄 안에서 동작하는 가벼운 미디어 위젯입니다.
 Rust와 [GPUI](https://gpui.rs), [GPUI Kit](https://gpui-kit.com)으로 만들었고 웹뷰를 쓰지 않습니다.
 
 [English](README.md) · [日本語](README.ja.md)
+
+<img src="docs/widget.png" width="340" alt="노래를 재생 중인 위젯">
+
+<img src="docs/settings.png" width="600" alt="설정 창">
 
 ## 기능
 

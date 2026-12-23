@@ -1,9 +1,13 @@
-# Kanade
+# <img src="assets/icon.png" width="32" alt=""> Kanade
 
 A lightweight now-playing widget that lives inside the Windows taskbar.
 Written in Rust with [GPUI](https://gpui.rs) and [GPUI Kit](https://gpui-kit.com). No web view.
 
 [한국어](README.ko.md) · [日本語](README.ja.md)
+
+<img src="docs/widget.png" width="340" alt="The widget playing a song">
+
+<img src="docs/settings.png" width="600" alt="The settings window">
 
 ## What it does
 
