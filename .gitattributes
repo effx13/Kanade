@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+.claude/skills/** linguist-vendored
