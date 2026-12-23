@@ -1,0 +1,92 @@
+[package]
+name = "kanade"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "A lightweight now-playing widget for the Windows taskbar"
+repository = "https://github.com/effx13/Kanade"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+async-channel = "2"
+gpui-kit = { version = "1.1", default-features = false, features = ["gpui-pre", "component", "assets"] }
+image = { version = "0.25", default-features = false }
+phosphor-svgs = "0.6.0-pre.3"
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows-future = "0.101"
+
+[dependencies.windows]
+version = "0.101"
+features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Graphics_Imaging",
+    "Media",
+    "Media_Control",
+    "Media_Playback",
+    "Storage_Streams",
+    "Web_Http",
+    "Web_Http_Headers",
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_WinRT",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
+print_stdout = "warn"
+print_stderr = "warn"
+# Noisy for a binary crate, with no bug-finding value here.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+map_unwrap_or = "allow"
+struct_excessive_bools = "allow"
+assert_is_empty = "allow"
+# Pixels cross between GPUI's floats and Win32's integers all the time, and
+# their values are far inside every range involved.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+must_use_candidate = "allow"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,44 @@
+# Kanade
+
+Windows のタスクバーの中で動く軽量なメディアウィジェットです。
+Rust と [GPUI](https://gpui.rs)、[GPUI Kit](https://gpui-kit.com) で作られ、WebView は使いません。
+
+[English](README.md) · [한국어](README.ko.md)
+
+## 機能
+
+- アートワーク、タイトル、アーティストと、シャッフル、前へ、再生、次へ、リピートのボタンを表示します。
+- 再生バーのクリックやドラッグで再生位置を変更できます。
+- Windows のメディアコントロールに対応したアプリならすべて動作します。Apple Music、Spotify、Cider、foobar2000 のほか、Chrome、Edge、Firefox で再生する YouTube にも対応します。
+- 同期歌詞は元の 2 行の中に表示するので、タスクバーは厚くなりません。
+- タスクバーと一緒に隠れ、全画面アプリを遮らず、タスクバーのボタンに場所を譲ります。
+- 表示する項目と順序、幅、位置、色、文字サイズなどを変更できます。
+- 日本語、英語、韓国語と、ライト/ダークテーマに対応します。
+
+再生中のアプリが対応していないボタンは薄く表示されます。
+
+## 動作環境
+
+Windows 11、または横向きタスクバーの Windows 10 1903 以降。
+
+## 使い方
+
+`kanade.exe` を実行します。ウィジェットを右クリックすると、設定を開いたり、追従するアプリを選んだりできます。ウィジェットが非表示のときは、もう一度実行すると設定が開きます。
+
+設定は `%APPDATA%\Kanade\settings.json` に保存されます。
+
+## プライバシー
+
+歌詞をオンにしない限り、通信は行いません。オンにすると、曲名とアーティスト名を [LRCLIB](https://lrclib.net) に送信します。
+
+## ビルド
+
+[rustup](https://rustup.rs) と Visual Studio C++ Build Tools をインストールして実行します。
+
+```sh
+cargo build --release
+```
+
+## ライセンス
+
+[MIT](LICENSE)。アイコンは [Phosphor](https://phosphoricons.com)（MIT）です。
