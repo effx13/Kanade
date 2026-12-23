@@ -2,23 +2,37 @@
 //! stacks with the taskbar, including below full-screen apps.
 #![allow(unsafe_code, reason = "calls Win32 through the windows crate")]
 
+use std::{
+    cell::Cell,
+    time::{Duration, Instant},
+};
+
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Foundation::{HWND, LPARAM, LRESULT, WAIT_TIMEOUT, WPARAM},
+    Graphics::Gdi::ValidateRect,
     UI::{
         Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::{
-            GWL_EXSTYLE, GWL_STYLE, HWND_TOP, IsWindow, MA_NOACTIVATE, SW_HIDE, SWP_FRAMECHANGED,
+            GWL_EXSTYLE, GWL_STYLE, HWND_TOP, IsWindow, MA_NOACTIVATE, MWMO_INPUTAVAILABLE,
+            MsgWaitForMultipleObjectsEx, QS_ALLINPUT, QS_PAINT, SW_HIDE, SWP_FRAMECHANGED,
             SWP_NOACTIVATE, SWP_SHOWWINDOW, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-            WM_MOUSEACTIVATE, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_NOACTIVATE,
+            WM_MOUSEACTIVATE, WM_PAINT, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_NOACTIVATE,
             WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
         },
     },
 };
 
 use super::taskbar::Dock;
+
+/// The shortest time between two paints, about 30 a second.
+const PAINT_INTERVAL: Duration = Duration::from_millis(32);
+
+thread_local! {
+    static LAST_PAINT: Cell<Option<Instant>> = const { Cell::new(None) };
+}
 
 /// The native side of the widget's window.
 ///
@@ -42,14 +56,14 @@ impl HostedWindow {
     pub fn embed(self, dock: &Dock) -> Result<()> {
         let style = (WS_CHILD | WS_CLIPSIBLINGS).0 as isize;
         let ex_style = (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP).0 as isize;
-        // SAFETY: the handle belongs to this thread. `keep_inactive` is a
+        // SAFETY: the handle belongs to this thread. `filter_messages` is a
         // static function that needs no data.
         unsafe {
             SetWindowLongPtrW(self.0, GWL_STYLE, style);
             SetWindowLongPtrW(self.0, GWL_EXSTYLE, ex_style);
             SetParent(self.0, Some(dock.taskbar.hwnd()))
                 .context("the taskbar refused the widget")?;
-            SetWindowSubclass(self.0, Some(keep_inactive), 1, 0)
+            SetWindowSubclass(self.0, Some(filter_messages), 1, 0)
                 .ok()
                 .context("cannot filter window messages")
         }
@@ -83,9 +97,13 @@ impl HostedWindow {
     }
 }
 
-/// GPUI activates its windows on click, which would take the focus from the
-/// app the user is working in.
-unsafe extern "system" fn keep_inactive(
+/// Changes two GPUI habits that suit an app's own window but not a widget.
+///
+/// It activates its windows on click, which would take the focus from the app
+/// the user is working in. It also invalidates every window at each refresh of
+/// the display, changed or not. A skipped paint is not lost, because the next
+/// refresh asks again.
+unsafe extern "system" fn filter_messages(
     window: HWND,
     message: u32,
     wparam: WPARAM,
@@ -96,6 +114,38 @@ unsafe extern "system" fn keep_inactive(
     if message == WM_MOUSEACTIVATE {
         return LRESULT(MA_NOACTIVATE as isize);
     }
+    if message == WM_PAINT && !wait_to_paint() {
+        // SAFETY: Windows passed in a live window. Without this it would send
+        // the message again at once.
+        let _ = unsafe { ValidateRect(Some(window), None) };
+        return LRESULT(0);
+    }
     // SAFETY: forwards the arguments Windows passed in.
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
+}
+
+/// Sleeps until the next paint is due. Returns false if another message came
+/// first, which must not wait for the paint.
+///
+/// The window stays invalid during the sleep, so the display's refreshes
+/// don't wake the thread. Skipping paints without sleeping saved little,
+/// because most of the cost was waking up.
+fn wait_to_paint() -> bool {
+    let due = LAST_PAINT.get().map(|last| last + PAINT_INTERVAL);
+    let left = due.map_or(Duration::ZERO, |due| {
+        due.saturating_duration_since(Instant::now())
+    });
+    if !left.is_zero() {
+        let milliseconds = u32::try_from(left.as_millis()).unwrap_or(0) + 1;
+        let other_messages = QS_ALLINPUT & !QS_PAINT;
+        // SAFETY: waits on this thread's message queue and no handles.
+        let woken = unsafe {
+            MsgWaitForMultipleObjectsEx(None, milliseconds, other_messages, MWMO_INPUTAVAILABLE)
+        };
+        if woken != WAIT_TIMEOUT {
+            return false;
+        }
+    }
+    LAST_PAINT.set(Some(Instant::now()));
+    true
 }
